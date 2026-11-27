@@ -24,6 +24,7 @@ use Modules\Accounting\Filament\AccountingPlugin;
 use Modules\Core\Filament\CorePlugin;
 use Modules\Hris\Filament\HrisPlugin;
 use Modules\Iot\Filament\IotPlugin;
+use Modules\Kpi\Filament\KpiPlugin;
 use Modules\Platform\Filament\PlatformTenantPlugin;
 use Modules\Transaction\Filament\TransactionPlugin;
 
@@ -72,6 +73,7 @@ class AppPanelProvider extends PanelProvider
                 TransactionPlugin::make(),
                 HrisPlugin::make(),
                 IotPlugin::make(),
+                KpiPlugin::make(),
             ])
             ->middleware([
                 EncryptCookies::class,
