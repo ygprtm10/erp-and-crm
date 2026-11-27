@@ -25,6 +25,7 @@ use Modules\Core\Filament\CorePlugin;
 use Modules\Hris\Filament\HrisPlugin;
 use Modules\Iot\Filament\IotPlugin;
 use Modules\Kpi\Filament\KpiPlugin;
+use Modules\Membership\Filament\MembershipPlugin;
 use Modules\Platform\Filament\PlatformTenantPlugin;
 use Modules\Transaction\Filament\TransactionPlugin;
 
@@ -74,6 +75,7 @@ class AppPanelProvider extends PanelProvider
                 HrisPlugin::make(),
                 IotPlugin::make(),
                 KpiPlugin::make(),
+                MembershipPlugin::make(),
             ])
             ->middleware([
                 EncryptCookies::class,

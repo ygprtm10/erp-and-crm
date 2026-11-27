@@ -34,6 +34,10 @@ use Modules\Kpi\Models\KpiBonusTier;
 use Modules\Kpi\Models\KpiEvaluation;
 use Modules\Kpi\Models\KpiIndicator;
 use Modules\Kpi\Models\KpiPeriod;
+use Modules\Membership\Models\MemberCheckIn;
+use Modules\Membership\Models\MemberSubscription;
+use Modules\Membership\Models\MembershipFreezeLog;
+use Modules\Membership\Models\MembershipPlan;
 use Modules\Platform\Database\Factories\CompanyFactory;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Models\CompanyModule;
@@ -368,6 +372,38 @@ class Company extends Model implements HasName
     public function kpiEvaluations(): HasMany
     {
         return $this->hasMany(KpiEvaluation::class);
+    }
+
+    /**
+     * Define membership plans belonging to this company.
+     */
+    public function membershipPlans(): HasMany
+    {
+        return $this->hasMany(MembershipPlan::class);
+    }
+
+    /**
+     * Define member subscriptions belonging to this company.
+     */
+    public function memberSubscriptions(): HasMany
+    {
+        return $this->hasMany(MemberSubscription::class);
+    }
+
+    /**
+     * Define membership freeze logs belonging to this company.
+     */
+    public function membershipFreezeLogs(): HasMany
+    {
+        return $this->hasMany(MembershipFreezeLog::class);
+    }
+
+    /**
+     * Define member check-in records belonging to this company.
+     */
+    public function memberCheckIns(): HasMany
+    {
+        return $this->hasMany(MemberCheckIn::class);
     }
 
     /**

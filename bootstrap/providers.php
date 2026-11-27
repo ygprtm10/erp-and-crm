@@ -10,6 +10,7 @@ use Modules\Core\Providers\CoreServiceProvider;
 use Modules\Hris\Providers\HrisServiceProvider;
 use Modules\Iot\Providers\IotServiceProvider;
 use Modules\Kpi\Providers\KpiServiceProvider;
+use Modules\Membership\Providers\MembershipServiceProvider;
 use Modules\Platform\Providers\PlatformServiceProvider;
 use Modules\Transaction\Providers\TransactionServiceProvider;
 
@@ -28,4 +29,5 @@ return [
     HrisServiceProvider::class,
     IotServiceProvider::class,
     KpiServiceProvider::class,
+    MembershipServiceProvider::class,
 ];
