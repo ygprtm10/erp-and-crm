@@ -13,7 +13,14 @@ use Livewire\Livewire;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\ProductVariant;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
+use Modules\Platform\Database\Seeders\SaasBundleSeeder;
+use Modules\Platform\Database\Seeders\SaasModuleSeeder;
+use Modules\Platform\Database\Seeders\SuperAdminSeeder;
+use Modules\Platform\Database\Seeders\TenantDemoSeeder;
 use Modules\Platform\Models\SaasModule;
+use Modules\Accounting\Database\Seeders\AccountingDemoSeeder;
+use Modules\Core\Database\Seeders\CoreDemoSeeder;
+use Modules\Transaction\Database\Seeders\TransactionDemoSeeder;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Filament\Pages\PosCashierPage;
 use Modules\Transaction\Filament\Resources\OrderResource;
@@ -93,7 +100,15 @@ class TransactionModuleGatingAndIsolationTest extends TestCase
     public function test_requires_module_gating_for_pos_and_qr_order_resources(): void
     {
         /** Arrange seeded Toko Maju (pos active, qr_order inactive) and Gym Sehat (both inactive). */
-        $this->seed(DatabaseSeeder::class);
+        $this->seed([
+            SuperAdminSeeder::class,
+            SaasModuleSeeder::class,
+            SaasBundleSeeder::class,
+            TenantDemoSeeder::class,
+            CoreDemoSeeder::class,
+            AccountingDemoSeeder::class,
+            TransactionDemoSeeder::class,
+        ]);
 
         $appPanel = Filament::getPanel('app');
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();

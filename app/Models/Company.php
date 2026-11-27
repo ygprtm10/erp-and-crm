@@ -50,6 +50,9 @@ use Modules\Platform\Models\SaasWithdrawal;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\PosShift;
 use Modules\Transaction\Models\PosTable;
+use Modules\Web\Models\LaundryStageTemplate;
+use Modules\Web\Models\WebBanner;
+use Modules\Web\Models\WebSite;
 
 /**
  * Represents a tenant organization within the multi-tenant SaaS application.
@@ -404,6 +407,30 @@ class Company extends Model implements HasName
     public function memberCheckIns(): HasMany
     {
         return $this->hasMany(MemberCheckIn::class);
+    }
+
+    /**
+     * Define the public storefront configuration belonging to this company.
+     */
+    public function webSite(): HasOne
+    {
+        return $this->hasOne(WebSite::class);
+    }
+
+    /**
+     * Define promotional storefront banners belonging to this company.
+     */
+    public function webBanners(): HasMany
+    {
+        return $this->hasMany(WebBanner::class);
+    }
+
+    /**
+     * Define customizable laundry stage templates belonging to this company.
+     */
+    public function laundryStageTemplates(): HasMany
+    {
+        return $this->hasMany(LaundryStageTemplate::class);
     }
 
     /**

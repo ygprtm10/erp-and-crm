@@ -17,6 +17,7 @@ use Modules\Platform\Database\Seeders\SaasModuleSeeder;
 use Modules\Platform\Database\Seeders\SuperAdminSeeder;
 use Modules\Platform\Database\Seeders\TenantDemoSeeder;
 use Modules\Transaction\Database\Seeders\TransactionDemoSeeder;
+use Modules\Web\Database\Seeders\WebDemoSeeder;
 
 /**
  * Root database seeder orchestrating global Platform catalogs and local demo tenants.
@@ -47,6 +48,7 @@ class DatabaseSeeder extends Seeder
                 IotDemoSeeder::class,
                 KpiDemoSeeder::class,
                 MembershipDemoSeeder::class,
+                WebDemoSeeder::class,
             ]);
         }
     }

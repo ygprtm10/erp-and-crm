@@ -4,3 +4,5 @@
 @source '../../../../resources/views/filament/**/*.blade.php';
 @source '../../../../modules/**/*.blade.php';
 @source '../../../../modules/**/*.php';
+@source '../../../../modules/Web/Resources/views/**/*.blade.php';
+@source '../../../../modules/Web/**/*.php';

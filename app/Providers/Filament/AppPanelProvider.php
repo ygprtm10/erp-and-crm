@@ -28,6 +28,7 @@ use Modules\Kpi\Filament\KpiPlugin;
 use Modules\Membership\Filament\MembershipPlugin;
 use Modules\Platform\Filament\PlatformTenantPlugin;
 use Modules\Transaction\Filament\TransactionPlugin;
+use Modules\Web\Filament\WebPlugin;
 
 /**
  * Configures the multi-tenant Filament 5 application panel at /app/{company:slug}.
@@ -76,6 +77,7 @@ class AppPanelProvider extends PanelProvider
                 IotPlugin::make(),
                 KpiPlugin::make(),
                 MembershipPlugin::make(),
+                WebPlugin::make(),
             ])
             ->middleware([
                 EncryptCookies::class,

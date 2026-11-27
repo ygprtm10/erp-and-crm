@@ -13,6 +13,7 @@ use Modules\Kpi\Providers\KpiServiceProvider;
 use Modules\Membership\Providers\MembershipServiceProvider;
 use Modules\Platform\Providers\PlatformServiceProvider;
 use Modules\Transaction\Providers\TransactionServiceProvider;
+use Modules\Web\Providers\WebServiceProvider;
 
 return [
     AppServiceProvider::class,
@@ -30,4 +31,5 @@ return [
     IotServiceProvider::class,
     KpiServiceProvider::class,
     MembershipServiceProvider::class,
+    WebServiceProvider::class,
 ];

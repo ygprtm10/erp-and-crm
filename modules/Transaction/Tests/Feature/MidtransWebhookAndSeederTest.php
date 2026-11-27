@@ -119,9 +119,9 @@ class MidtransWebhookAndSeederTest extends TestCase
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
 
         /** Assert exact non-duplicated Transaction demo rows. */
-        $this->assertSame(1, PosTable::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        $this->assertSame(1, PosTable::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('table_number', 'T-01')->count());
         $this->assertSame(1, PosShift::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(1, Order::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        $this->assertSame(1, Order::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('channel', OrderChannel::Pos->value)->count());
 
         $order = Order::query()->withoutGlobalScope('company')->where('order_number', 'TRX-SEED-001')->firstOrFail();
         $this->assertSame(PaymentStatus::Paid, $order->payment_status);

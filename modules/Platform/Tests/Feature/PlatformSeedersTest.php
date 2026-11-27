@@ -58,6 +58,9 @@ class PlatformSeedersTest extends TestCase
         $this->assertTrue($tokoMaju->hasActiveModule('hris'));
         $this->assertTrue($tokoMaju->hasActiveModule('iot'));
         $this->assertTrue($tokoMaju->hasActiveModule('kpi'));
+        $this->assertTrue($tokoMaju->hasActiveModule('web'));
+        $this->assertTrue($tokoMaju->hasActiveModule('qr_order'));
+        $this->assertTrue($tokoMaju->hasActiveModule('laundry'));
         $this->assertFalse($tokoMaju->hasActiveModule('membership'));
 
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
@@ -71,6 +74,9 @@ class PlatformSeedersTest extends TestCase
         $this->assertFalse($gymSehat->hasActiveModule('hris'));
         $this->assertFalse($gymSehat->hasActiveModule('iot'));
         $this->assertFalse($gymSehat->hasActiveModule('kpi'));
+        $this->assertFalse($gymSehat->hasActiveModule('web'));
+        $this->assertFalse($gymSehat->hasActiveModule('qr_order'));
+        $this->assertFalse($gymSehat->hasActiveModule('laundry'));
     }
 
     /**
@@ -89,7 +95,7 @@ class PlatformSeedersTest extends TestCase
         $this->assertSame(5, SaasBundle::query()->count());
         $this->assertSame(2, CompanySetting::query()->withoutGlobalScope('company')->count());
         $this->assertSame(2, SaasTenantWallet::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(6, CompanyModule::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(9, CompanyModule::query()->withoutGlobalScope('company')->count());
     }
 
     /**
