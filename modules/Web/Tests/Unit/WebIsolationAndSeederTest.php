@@ -85,54 +85,68 @@ class WebIsolationAndSeederTest extends TestCase
     }
 
     /**
-     * Ensure DatabaseSeeder + WebDemoSeeder is idempotent, enables Toko Maju modules only, and seeds demo records.
+     * Ensure DatabaseSeeder + WebDemoSeeder is idempotent, publishes 8 web storefronts, and seeds QR/Laundry per domain.
      */
-    public function test_web_demo_seeder_is_idempotent_and_preserves_gym_sehat_module_isolation(): void
+    public function test_web_demo_seeder_is_idempotent_and_preserves_module_boundaries(): void
     {
         $this->seed(DatabaseSeeder::class);
         $this->seed(WebDemoSeeder::class);
 
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $kopiNusantara = Company::query()->where('slug', 'kopi-nusantara')->firstOrFail();
+        $kilatLaundry = Company::query()->where('slug', 'kilat-laundry')->firstOrFail();
+        $nusantaraGroup = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
 
-        $this->assertTrue($tokoMaju->hasActiveModule('web'));
-        $this->assertTrue($tokoMaju->hasActiveModule('qr_order'));
-        $this->assertTrue($tokoMaju->hasActiveModule('laundry'));
+        /** Assert Toko Maju and PT Sinergi Karya remain without web, qr_order, laundry, or published web_sites. */
+        foreach ([$tokoMaju, $sinergiKarya] as $excluded) {
+            $this->assertFalse($excluded->hasActiveModule('web'));
+            $this->assertFalse($excluded->hasActiveModule('qr_order'));
+            $this->assertFalse($excluded->hasActiveModule('laundry'));
+            $this->assertSame(0, WebSite::query()->withoutGlobalScope('company')->where('company_id', $excluded->getKey())->count());
+        }
 
-        $this->assertFalse($gymSehat->hasActiveModule('web'));
-        $this->assertFalse($gymSehat->hasActiveModule('qr_order'));
-        $this->assertFalse($gymSehat->hasActiveModule('laundry'));
-        $this->assertTrue($gymSehat->hasActiveModule('membership'));
+        /** Assert all 8 web-enabled tenants have published storefronts. */
+        $webSlugs = ['gym-sehat', 'kilat-laundry', 'kost-harmoni', 'bimbel-cerdas', 'prima-service', 'kopi-nusantara', 'gaya-studio', 'nusantara-group'];
+        foreach ($webSlugs as $slug) {
+            $company = Company::query()->where('slug', $slug)->firstOrFail();
+            $this->assertTrue($company->hasActiveModule('web'));
+            $this->assertSame(1, WebSite::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->where('is_published', true)->count());
+        }
 
-        $this->assertSame(1, WebSite::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('is_published', true)->count());
-        $this->assertSame(2, WebBanner::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('is_active', true)->count());
-        $this->assertSame(5, LaundryStageTemplate::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        /** Assert Kopi Nusantara and Nusantara Group have deterministic QR tables and queued KDS orders. */
+        $kopiTable = PosTable::query()->withoutGlobalScope('company')->where('qr_token', 'qr_demo_kopi_meja_01')->first();
+        $this->assertInstanceOf(PosTable::class, $kopiTable);
+        $this->assertSame($kopiNusantara->getKey(), $kopiTable->company_id);
 
-        $demoTable = PosTable::query()->withoutGlobalScope('company')->where('qr_token', 'qr_demo_meja_01')->first();
-        $this->assertInstanceOf(PosTable::class, $demoTable);
-        $this->assertSame($tokoMaju->getKey(), $demoTable->company_id);
-
-        $qrOrder = Order::query()
+        $kopiQrOrder = Order::query()
             ->withoutGlobalScope('company')
             ->with(['items' => static fn ($query) => $query->withoutGlobalScope('company')])
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $kopiNusantara->getKey())
             ->where('channel', OrderChannel::QrOrder->value)
             ->first();
+        $this->assertInstanceOf(Order::class, $kopiQrOrder);
+        $this->assertSame(KitchenStatus::Queued, $kopiQrOrder->items->first()->kitchen_status);
 
-        $this->assertInstanceOf(Order::class, $qrOrder);
-        $this->assertSame(KitchenStatus::Queued, $qrOrder->items->first()->kitchen_status);
+        $nusantaraTable = PosTable::query()->withoutGlobalScope('company')->where('qr_token', 'qr_demo_nusantara_meja_01')->first();
+        $this->assertInstanceOf(PosTable::class, $nusantaraTable);
+        $this->assertSame($nusantaraGroup->getKey(), $nusantaraTable->company_id);
 
-        $laundryOrder = Order::query()
-            ->withoutGlobalScope('company')
-            ->with(['items' => static fn ($query) => $query->withoutGlobalScope('company')])
-            ->where('company_id', $tokoMaju->getKey())
-            ->where('channel', OrderChannel::Laundry->value)
-            ->first();
+        /** Assert Kilat Laundry and Nusantara Group have 5 laundry stages and 3.50 kg RAK-A2 laundry orders. */
+        foreach ([$kilatLaundry, $nusantaraGroup] as $laundryCompany) {
+            $this->assertSame(5, LaundryStageTemplate::query()->withoutGlobalScope('company')->where('company_id', $laundryCompany->getKey())->count());
 
-        $this->assertInstanceOf(Order::class, $laundryOrder);
-        $this->assertSame('3.50', $laundryOrder->items->first()->qty);
-        $this->assertSame('RAK-A2', $laundryOrder->rack_location);
-        $this->assertNotNull($laundryOrder->estimated_ready_at);
+            $laundryOrder = Order::query()
+                ->withoutGlobalScope('company')
+                ->with(['items' => static fn ($query) => $query->withoutGlobalScope('company')])
+                ->where('company_id', $laundryCompany->getKey())
+                ->where('channel', OrderChannel::Laundry->value)
+                ->first();
+
+            $this->assertInstanceOf(Order::class, $laundryOrder);
+            $this->assertSame('3.50', $laundryOrder->items->first()->qty);
+            $this->assertSame('RAK-A2', $laundryOrder->rack_location);
+            $this->assertNotNull($laundryOrder->estimated_ready_at);
+        }
     }
 }
-

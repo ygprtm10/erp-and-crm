@@ -66,6 +66,11 @@ class ExpenseResource extends Resource
     protected static string|UnitEnum|null $navigationGroup = 'Akuntansi';
 
     /**
+     * Sort order inside the Akuntansi navigation group.
+     */
+    protected static ?int $navigationSort = 3;
+
+    /**
      * Return the required module slug controlling access to this resource.
      */
     public static function requiredModuleSlug(): string

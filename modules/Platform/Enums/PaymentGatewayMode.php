@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Modules\Platform\Enums;
 
 /**
- * Defines whether tenant customer payments route through Platform or Tenant Midtrans accounts.
+ * Defines whether tenant customer payments are collected manually or directly via tenant-owned Midtrans (BYOG).
  */
 enum PaymentGatewayMode: string
 {
-    case PlatformMidtrans = 'platform_midtrans';
+    case ManualOnly = 'manual_only';
     case OwnMidtrans = 'own_midtrans';
 
     /**
@@ -18,8 +18,8 @@ enum PaymentGatewayMode: string
     public function label(): string
     {
         return match ($this) {
-            self::PlatformMidtrans => 'Midtrans Platform (Escrow)',
-            self::OwnMidtrans => 'Midtrans Milik Sendiri',
+            self::ManualOnly => 'Manual Saja (Transfer Bank & QRIS Statis)',
+            self::OwnMidtrans => 'BYOG — Midtrans Milik Sendiri',
         };
     }
 }

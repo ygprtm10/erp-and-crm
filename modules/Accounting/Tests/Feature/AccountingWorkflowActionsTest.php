@@ -62,8 +62,8 @@ class AccountingWorkflowActionsTest extends TestCase
             ->callAction('seedDefaultAccounts')
             ->assertHasNoActionErrors();
 
-        /** Assert still exactly 13 system accounts and system account deletion is denied. */
-        $this->assertSame(13, Account::query()->count());
+        /** Assert still exactly 12 system accounts and system account deletion is denied. */
+        $this->assertSame(12, Account::query()->count());
         $systemAccount = Account::query()->where('code', '1101')->firstOrFail();
         $this->assertFalse(AccountResource::canDelete($systemAccount));
     }

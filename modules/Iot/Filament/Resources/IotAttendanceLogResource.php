@@ -55,10 +55,10 @@ class IotAttendanceLogResource extends Resource
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'IoT & Perangkat';
+    protected static string|UnitEnum|null $navigationGroup = 'IoT Absensi';
 
     /**
-     * Sort order inside the IoT & Perangkat navigation group.
+     * Sort order inside the IoT Absensi navigation group.
      */
     protected static ?int $navigationSort = 2;
 

@@ -46,6 +46,11 @@ class VoucherResource extends Resource
     protected static string|UnitEnum|null $navigationGroup = 'Master Data';
 
     /**
+     * Sort order inside the Master Data navigation group.
+     */
+    protected static ?int $navigationSort = 4;
+
+    /**
      * Define the create/edit form schema for Voucher records.
      */
     public static function form(Schema $schema): Schema

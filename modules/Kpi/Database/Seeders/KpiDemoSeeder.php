@@ -19,41 +19,41 @@ use Modules\Kpi\Models\KpiEvaluationItem;
 use Modules\Kpi\Models\KpiIndicator;
 use Modules\Kpi\Models\KpiPeriod;
 use Modules\Kpi\Services\KpiEvaluationService;
-use Modules\Platform\Actions\ActivateCompanyModulesAction;
-use Modules\Platform\Enums\CompanyModuleStatus;
-use Modules\Platform\Models\SaasModule;
 use Modules\Transaction\Enums\PaymentStatus;
 use Modules\Transaction\Models\Order;
 
 /**
- * Idempotently activates KPI for Toko Maju and seeds bonus tiers, indicators, active period, and sample evaluation.
+ * Idempotently seeds KPI bonus tiers, 100%-weight indicators, active periods, and evaluations only for KPI-enabled tenants.
  */
 class KpiDemoSeeder extends Seeder
 {
     /**
-     * Run the database seeds in local/testing environments.
+     * Run the database seeds strictly in local and testing environments.
      */
     public function run(): void
     {
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->first();
-
-        if (! $tokoMaju instanceof Company) {
+        if (! app()->environment(['local', 'testing'])) {
             return;
         }
 
-        /** Activate KPI strictly for Toko Maju so Gym Sehat remains unsubscribed for RequiresModule checks. */
-        $kpiModule = SaasModule::query()->where('slug', 'kpi')->first();
+        $evaluationService = app(KpiEvaluationService::class);
+        $companies = Company::query()->orderBy('id')->get();
 
-        if ($kpiModule instanceof SaasModule) {
-            app(ActivateCompanyModulesAction::class)->execute(
-                company: $tokoMaju,
-                moduleIds: [$kpiModule->getKey()],
-                expiresAt: now()->addYear(),
-                status: CompanyModuleStatus::Active,
-            );
+        foreach ($companies as $company) {
+            if (! $company->hasActiveModule('kpi')) {
+                continue;
+            }
+
+            $this->seedCompanyKpi($company, $evaluationService);
         }
+    }
 
-        $companyId = $tokoMaju->getKey();
+    /**
+     * Seed KPI tiers, indicators, active period (12-week for PT Sinergi Karya, monthly for others), and employee evaluations.
+     */
+    private function seedCompanyKpi(Company $company, KpiEvaluationService $evaluationService): void
+    {
+        $companyId = (int) $company->getKey();
 
         $this->seedBonusTiers($companyId);
         $this->seedIndicators($companyId);
@@ -77,25 +77,34 @@ class KpiDemoSeeder extends Seeder
         $periodMonth = (int) $now->month;
         $periodYear = (int) $now->year;
 
+        $isTwelveWeekTenant = $company->slug === 'sinergi-karya';
+        $periodType = $isTwelveWeekTenant ? KpiPeriodType::TwelveWeek : KpiPeriodType::Monthly;
+        $startDate = $now->copy()->startOfMonth();
+        $endDate = $isTwelveWeekTenant
+            ? $startDate->copy()->addWeeks(12)->subDay()
+            : $now->copy()->endOfMonth();
+        $periodName = $isTwelveWeekTenant
+            ? sprintf('Evaluasi KPI 12-Week Sprint Q%d %d', (int) ceil($periodMonth / 3), $periodYear)
+            : sprintf('Evaluasi KPI %s', $now->format('F Y'));
+
         $period = KpiPeriod::query()
             ->withoutGlobalScope('company')
             ->updateOrCreate(
                 [
                     'company_id' => $companyId,
-                    'period_type' => KpiPeriodType::Monthly->value,
+                    'period_type' => $periodType->value,
                     'payroll_period_year' => $periodYear,
                     'payroll_period_month' => $periodMonth,
                 ],
                 [
-                    'name' => sprintf('Evaluasi KPI %s', $now->format('F Y')),
-                    'start_date' => $now->copy()->startOfMonth()->toDateString(),
-                    'end_date' => $now->copy()->endOfMonth()->toDateString(),
+                    'name' => $periodName,
+                    'start_date' => $startDate->toDateString(),
+                    'end_date' => $endDate->toDateString(),
                     'status' => KpiPeriodStatus::Active,
-                    'notes' => 'Periode KPI aktif bulan berjalan yang terhubung ke Payroll.',
+                    'notes' => "Periode KPI aktif untuk {$company->name} yang terhubung ke Payroll.",
                 ],
             );
 
-        $evaluationService = app(KpiEvaluationService::class);
         $evaluationService->generatePeriodEvaluations($period);
 
         if (! $empOne instanceof Employee) {
@@ -123,13 +132,14 @@ class KpiDemoSeeder extends Seeder
         if ($manualItem instanceof KpiEvaluationItem) {
             $manualItem->update([
                 'actual_value' => '90.0000',
-                'notes' => 'Penilaian kualitas layanan pelanggan oleh supervisor.',
+                'notes' => 'Penilaian kualitas layanan pelanggan & kedisiplinan oleh supervisor.',
             ]);
         }
 
         $recalculated = $evaluationService->syncAndRecalculate($empOneEvaluation);
 
-        $approver = User::query()->where('email', 'owner@test.com')->first();
+        /** Resolve the company's owner user as evaluator/approver for clean multi-tenant isolation. */
+        $approver = $company->users()->orderBy('users.id')->first();
 
         if ($approver instanceof User) {
             $evaluationService->approveEvaluation($recalculated, $approver);
@@ -192,7 +202,7 @@ class KpiDemoSeeder extends Seeder
     }
 
     /**
-     * Seed the four balanced KPI indicators totaling 100.00% weight for Toko Maju.
+     * Seed the four balanced KPI indicators totaling 100.00% weight for the company.
      */
     private function seedIndicators(int $companyId): void
     {
@@ -226,8 +236,8 @@ class KpiDemoSeeder extends Seeder
             ],
             [
                 'code' => 'KPI-SVC-01',
-                'name' => 'Kualitas Layanan Pelanggan',
-                'description' => 'Penilaian kualitatif pelayanan pelanggan oleh atasan langsung.',
+                'name' => 'Kualitas Layanan & Eksekusi',
+                'description' => 'Penilaian kualitatif pelayanan dan ketuntasan tugas oleh atasan langsung.',
                 'metric_type' => KpiMetricType::ManualPercentage,
                 'unit' => '%',
                 'default_weight' => '15.00',

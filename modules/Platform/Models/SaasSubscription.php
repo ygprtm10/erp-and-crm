@@ -8,6 +8,7 @@ use App\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Modules\Platform\Enums\MidtransPaymentMode;
 use Modules\Platform\Enums\SubscriptionStatus;
 
 /**
@@ -19,13 +20,31 @@ use Modules\Platform\Enums\SubscriptionStatus;
  * @property string $order_number
  * @property array<int, int>|null $module_ids
  * @property string $amount
+ * @property int $duration_months
  * @property SubscriptionStatus $status
+ * @property MidtransPaymentMode $payment_mode
+ * @property string|null $payment_channel
  * @property string|null $midtrans_snap_token
+ * @property string|null $payment_url
+ * @property string|null $qris_string
+ * @property string|null $qris_url
+ * @property string|null $va_bank
+ * @property string|null $va_number
+ * @property Carbon|null $payment_expires_at
  * @property Carbon|null $paid_at
  */
 class SaasSubscription extends Model
 {
     use BelongsToCompany;
+
+    /**
+     * Default attribute values for new subscription invoices.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'payment_mode' => 'snap',
+    ];
 
     /**
      * The attributes that are mass assignable.
@@ -38,8 +57,17 @@ class SaasSubscription extends Model
         'order_number',
         'module_ids',
         'amount',
+        'duration_months',
         'status',
+        'payment_mode',
+        'payment_channel',
         'midtrans_snap_token',
+        'payment_url',
+        'qris_string',
+        'qris_url',
+        'va_bank',
+        'va_number',
+        'payment_expires_at',
         'paid_at',
     ];
 
@@ -53,7 +81,10 @@ class SaasSubscription extends Model
         return [
             'module_ids' => 'array',
             'amount' => 'decimal:4',
+            'duration_months' => 'integer',
             'status' => SubscriptionStatus::class,
+            'payment_mode' => MidtransPaymentMode::class,
+            'payment_expires_at' => 'datetime',
             'paid_at' => 'datetime',
         ];
     }

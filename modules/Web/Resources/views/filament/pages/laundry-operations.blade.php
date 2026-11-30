@@ -112,6 +112,11 @@
                                             {{ $order['payment_status_label'] }}
                                         </x-filament::badge>
                                     </div>
+                                    @if ($order['has_remaining_balance'])
+                                        <p class="mt-0.5 text-xs tabular-nums text-amber-600 dark:text-amber-400">
+                                            Sisa: {{ $order['formatted_remaining_balance'] }}
+                                        </p>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3 text-right align-top whitespace-nowrap">
                                     @if (! $order['is_completed'])

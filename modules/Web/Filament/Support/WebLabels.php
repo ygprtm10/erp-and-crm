@@ -108,6 +108,7 @@ final class WebLabels
         return match ($status) {
             OrderStatus::Draft => 'Draf',
             OrderStatus::Pending => 'Menunggu',
+            OrderStatus::Processing => 'Diproses',
             OrderStatus::Cooking => 'Diproses',
             OrderStatus::Served => 'Siap / Disajikan',
             OrderStatus::Completed => 'Selesai',
@@ -123,7 +124,7 @@ final class WebLabels
         return match ($status) {
             OrderStatus::Draft => 'gray',
             OrderStatus::Pending => 'warning',
-            OrderStatus::Cooking => 'info',
+            OrderStatus::Processing, OrderStatus::Cooking => 'info',
             OrderStatus::Served => 'primary',
             OrderStatus::Completed => 'success',
             OrderStatus::Cancelled => 'danger',

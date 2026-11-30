@@ -82,10 +82,10 @@ class MembershipCheckInPage extends Page
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Membership & Gym';
+    protected static string|UnitEnum|null $navigationGroup = 'Membership';
 
     /**
-     * Sort order inside the Membership & Gym navigation group.
+     * Sort order inside the Membership navigation group.
      */
     protected static ?int $navigationSort = 1;
 

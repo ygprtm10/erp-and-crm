@@ -29,7 +29,7 @@ class AccountIntegrityAndSeederTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure SeedDefaultAccountsAction creates all 13 standard system accounts idempotently.
+     * Ensure SeedDefaultAccountsAction creates all 12 standard system accounts idempotently.
      */
     public function test_seed_default_accounts_action_is_idempotent(): void
     {
@@ -40,15 +40,16 @@ class AccountIntegrityAndSeederTest extends TestCase
         $firstRun = $action->execute($company);
         $secondRun = $action->execute($company);
 
-        /** Assert exactly 13 system accounts exist with expected codes. */
-        $this->assertCount(13, $firstRun);
-        $this->assertCount(13, $secondRun);
-        $this->assertSame(13, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+        /** Assert exactly 12 system accounts exist with expected codes (without 1103 escrow wallet). */
+        $this->assertCount(12, $firstRun);
+        $this->assertCount(12, $secondRun);
+        $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
 
         $codes = Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->pluck('code')->all();
-        foreach (['1101', '1102', '1103', '1104', '1201', '2101', '2102', '2103', '3101', '4101', '5101', '6101', '6102'] as $expectedCode) {
+        foreach (['1101', '1102', '1104', '1201', '2101', '2102', '2103', '3101', '4101', '5101', '6101', '6102'] as $expectedCode) {
             $this->assertContains($expectedCode, $codes);
         }
+        $this->assertNotContains('1103', $codes);
     }
 
     /**
@@ -96,10 +97,13 @@ class AccountIntegrityAndSeederTest extends TestCase
     }
 
     /**
-     * Ensure AccountingDemoSeeder populates Toko Maju idempotently without activating accounting on Gym Sehat.
+     * Ensure AccountingDemoSeeder populates all accounting-enabled companies idempotently without touching unsubscribed companies.
      */
-    public function test_accounting_demo_seeder_is_idempotent_and_preserves_gym_sehat_module_gate(): void
+    public function test_accounting_demo_seeder_is_idempotent_and_skips_companies_without_accounting_module(): void
     {
+        /** Arrange an unsubscribed company alongside the 10 accounting-enabled demo companies. */
+        $unsubscribedCompany = Company::factory()->create(['slug' => 'tanpa-akuntansi']);
+
         /** Act by running Platform, Core, and Accounting seeders twice consecutively. */
         $seeders = [
             SaasModuleSeeder::class,
@@ -112,20 +116,22 @@ class AccountIntegrityAndSeederTest extends TestCase
 
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
 
-        $tokoProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        foreach ([$tokoMaju, $gymSehat, $sinergiKarya] as $company) {
+            $product = Product::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
 
-        /** Assert Toko Maju COA, linked product accounts, opening journal, and expense journal exist without duplicates. */
-        $this->assertSame(13, Account::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertNotNull($tokoProduct->income_account_id);
-        $this->assertNotNull($tokoProduct->cogs_account_id);
-        $this->assertNotNull($tokoProduct->inventory_account_id);
-        $this->assertSame(2, Journal::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(1, Expense::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+            $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+            $this->assertNotNull($product->income_account_id);
+            $this->assertNotNull($product->cogs_account_id);
+            $this->assertNotNull($product->inventory_account_id);
+            $this->assertSame(2, Journal::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+            $this->assertSame(1, Expense::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+        }
 
-        /** Assert Gym Sehat remains without accounting module activation or seeded journals. */
-        $this->assertFalse($gymSehat->hasActiveModule('accounting'));
-        $this->assertSame(0, Account::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->count());
-        $this->assertSame(0, Journal::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->count());
+        /** Assert unsubscribed company remains without accounting module activation or seeded journals. */
+        $this->assertFalse($unsubscribedCompany->hasActiveModule('accounting'));
+        $this->assertSame(0, Account::query()->withoutGlobalScope('company')->where('company_id', $unsubscribedCompany->getKey())->count());
+        $this->assertSame(0, Journal::query()->withoutGlobalScope('company')->where('company_id', $unsubscribedCompany->getKey())->count());
     }
 }

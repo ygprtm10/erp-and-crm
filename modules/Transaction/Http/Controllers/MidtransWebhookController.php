@@ -13,7 +13,7 @@ use Modules\Transaction\Exceptions\InvalidMidtransSignatureException;
 use Modules\Transaction\Services\OrderPaymentService;
 
 /**
- * Thin HTTP controller delegating incoming Midtrans transaction webhooks to OrderPaymentService.
+ * Thin HTTP controller delegating incoming tenant-owned BYOG Midtrans transaction webhooks to OrderPaymentService.
  */
 class MidtransWebhookController
 {
@@ -25,25 +25,9 @@ class MidtransWebhookController
     ) {}
 
     /**
-     * Handle Midtrans webhook callbacks for orders routed via Platform Midtrans credentials.
-     */
-    public function platform(Request $request): JsonResponse
-    {
-        return $this->processWebhook($request);
-    }
-
-    /**
-     * Handle Midtrans webhook callbacks for orders routed via tenant-owned Midtrans credentials.
+     * Handle Midtrans webhook callbacks for orders routed via tenant-owned BYOG Midtrans credentials.
      */
     public function tenant(Request $request, Company $company): JsonResponse
-    {
-        return $this->processWebhook($request, $company);
-    }
-
-    /**
-     * Delegate payload verification and translate domain exceptions to appropriate HTTP status codes.
-     */
-    private function processWebhook(Request $request, ?Company $company = null): JsonResponse
     {
         try {
             $payment = $this->orderPaymentService->handleMidtransWebhook(

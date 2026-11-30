@@ -36,27 +36,28 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure public storefront renders 200 for Toko Maju, 404 for Gym Sehat, and submits pending web orders.
+     * Ensure public storefront renders 200 for Kopi Nusantara, 404 for Toko Maju & PT Sinergi Karya, and submits web orders.
      */
     public function test_public_storefront_route_and_livewire_checkout_flow(): void
     {
         $this->seed(DatabaseSeeder::class);
 
-        $this->get('/s/toko-maju')
+        $this->get('/s/kopi-nusantara')
             ->assertOk()
-            ->assertSee('Toko Maju')
-            ->assertSee('Kopi Arabika 250g');
+            ->assertSee('Kopi Nusantara')
+            ->assertSee('Biji Kopi Gayo Single Origin 250g');
 
-        $this->get('/s/gym-sehat')->assertNotFound();
+        $this->get('/s/toko-maju')->assertNotFound();
+        $this->get('/s/sinergi-karya')->assertNotFound();
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $kopiNusantara = Company::query()->where('slug', 'kopi-nusantara')->firstOrFail();
         $variant = ProductVariant::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
-            ->where('sku', 'KOPI-ARB-250')
+            ->where('company_id', $kopiNusantara->getKey())
+            ->where('sku', 'KFE-GAYO-250')
             ->firstOrFail();
 
-        $component = Livewire::test(PublicStorefrontPage::class, ['company' => $tokoMaju])
+        $component = Livewire::test(PublicStorefrontPage::class, ['company' => $kopiNusantara])
             ->call('addToCart', $variant->getKey())
             ->set('customerName', 'Dewi Lestari')
             ->set('customerPhone', '081388887777')
@@ -66,7 +67,7 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
 
         $order = Order::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $kopiNusantara->getKey())
             ->where('channel', OrderChannel::Web->value)
             ->latest('id')
             ->first();
@@ -83,22 +84,22 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $this->get('/qr/qr_demo_meja_01')
+        $this->get('/qr/qr_demo_kopi_meja_01')
             ->assertOk()
             ->assertSee('MEJA-01')
             ->assertSee('Es Kopi Susu Gula Aren');
 
         $this->get('/qr/non_existent_token')->assertNotFound();
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
+        $kopiNusantara = Company::query()->where('slug', 'kopi-nusantara')->firstOrFail();
+        $cafeOwner = User::query()->where('email', 'cafe@test.com')->firstOrFail();
         $menuVariant = ProductVariant::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $kopiNusantara->getKey())
             ->where('sku', 'MENU-KOPI-SUSU')
             ->firstOrFail();
 
-        $qrComponent = Livewire::test(PublicQrOrderPage::class, ['qrToken' => 'qr_demo_meja_01'])
+        $qrComponent = Livewire::test(PublicQrOrderPage::class, ['qrToken' => 'qr_demo_kopi_meja_01'])
             ->call('incrementItem', $menuVariant->getKey())
             ->set('cart.'.$menuVariant->getKey().'.notes', 'Less sugar')
             ->set('customerName', 'Rafi')
@@ -107,7 +108,7 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
         $qrOrder = Order::query()
             ->withoutGlobalScope('company')
             ->with(['items' => static fn ($query) => $query->withoutGlobalScope('company')])
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $kopiNusantara->getKey())
             ->where('channel', OrderChannel::QrOrder->value)
             ->latest('id')
             ->firstOrFail();
@@ -116,9 +117,9 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
         $qrComponent->assertSee($qrOrder->order_number);
 
         /** Switch to tenant KitchenDisplayPage and progress the newly queued order to served. */
-        $this->actingAs($owner1);
+        $this->actingAs($cafeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($kopiNusantara, isQuiet: true);
 
         $kdsComponent = Livewire::test(KitchenDisplayPage::class);
         $kdsComponent->assertSee($qrOrder->order_number);
@@ -138,16 +139,16 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('is_main', true)->firstOrFail();
-        $contact = Contact::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('is_customer', true)->firstOrFail();
-        $laundryVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('sku', 'LND-CUCI-KOMPLIT')->firstOrFail();
-        $cashAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('code', '1101')->firstOrFail();
+        $kilatLaundry = Company::query()->where('slug', 'kilat-laundry')->firstOrFail();
+        $laundryOwner = User::query()->where('email', 'laundry@test.com')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->where('is_main', true)->firstOrFail();
+        $contact = Contact::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->where('is_customer', true)->firstOrFail();
+        $laundryVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->where('sku', 'LND-CUCI-KOMPLIT')->firstOrFail();
+        $cashAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->where('code', '1101')->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($laundryOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($kilatLaundry, isQuiet: true);
 
         $page = Livewire::test(LaundryOperationsPage::class);
 
@@ -163,7 +164,7 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
 
         $laundryOrder = Order::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $kilatLaundry->getKey())
             ->where('channel', OrderChannel::Laundry->value)
             ->latest('id')
             ->firstOrFail();
@@ -182,21 +183,22 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
         $this->assertSame(OrderStatus::Served, $laundryOrder->order_status);
 
         /** Verify public tracker route before pickup displays timeline & rack without leaking PII. */
-        $this->get('/track/toko-maju/'.$laundryOrder->order_number)
+        $this->get('/track/kilat-laundry/'.$laundryOrder->order_number)
             ->assertOk()
             ->assertSee($laundryOrder->order_number)
             ->assertSee('RAK-D9')
             ->assertSee('Siap Diambil');
 
+        $this->get('/track/toko-maju')->assertNotFound();
         $this->get('/track/gym-sehat')->assertNotFound();
 
         Livewire::test(PublicLaundryTrackerPage::class, [
-            'company' => $tokoMaju,
+            'company' => $kilatLaundry,
             'orderNumber' => $laundryOrder->order_number,
         ])
             ->assertSee($laundryOrder->order_number)
             ->assertSee('RAK-D9')
-            ->assertDontSee('budi@example.com');
+            ->assertDontSee('dewi.laundry@example.com');
 
         /** Collect remaining balance and mark laundry order picked up via Filament page action. */
         $page->callAction('markPickedUp', data: [
@@ -216,7 +218,7 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
         $journal = Journal::query()
             ->withoutGlobalScope('company')
             ->with(['items' => static fn ($query) => $query->withoutGlobalScope('company')])
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $kilatLaundry->getKey())
             ->where('reference_type', Order::class)
             ->where('reference_id', $laundryOrder->getKey())
             ->first();
@@ -234,4 +236,3 @@ class WebPublicAndOperationsWorkflowTest extends TestCase
         $this->assertSame($totalDebit, $totalCredit);
     }
 }
-

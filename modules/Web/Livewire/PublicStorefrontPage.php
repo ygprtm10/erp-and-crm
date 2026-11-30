@@ -15,12 +15,16 @@ use Livewire\Component;
 use Modules\Core\Models\Category;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Services\PricingCalculatorService;
+use Modules\Transaction\Enums\PaymentStatus;
+use Modules\Transaction\Models\Order;
+use Modules\Transaction\Services\MidtransPaymentGeneratorService;
 use Modules\Web\Data\CatalogProductData;
 use Modules\Web\Data\CatalogVariantData;
 use Modules\Web\Enums\WebAccentColor;
 use Modules\Web\Filament\Support\WebLabels;
 use Modules\Web\Models\WebBanner;
 use Modules\Web\Models\WebSite;
+use Modules\Web\Services\PublicOnlinePaymentUiService;
 use Modules\Web\Services\PublicStorefrontService;
 
 /**
@@ -93,9 +97,35 @@ class PublicStorefrontPage extends Component
     /**
      * Pre-formatted confirmation payload after a successful web checkout.
      *
-     * @var array{order_number: string, formatted_grand_total: string, track_url: string}|null
+     * @var array{
+     *     order_id: int,
+     *     order_number: string,
+     *     formatted_grand_total: string,
+     *     pay_url: string,
+     *     track_url: string,
+     *     can_pay_online: bool,
+     *     payment_status: string,
+     *     payment_mode: string|null,
+     *     payment_channel: string|null,
+     *     channel_label: string|null,
+     *     snap_token: string|null,
+     *     snap_js_url: string|null,
+     *     snap_client_key: string|null,
+     *     payment_url: string|null,
+     *     qris_string: string|null,
+     *     qris_image_url: string|null,
+     *     va_bank: string|null,
+     *     va_number: string|null,
+     *     expires_at_label: string|null,
+     *     gateway_reference: string|null
+     * }|null
      */
     public ?array $submittedOrder = null;
+
+    /**
+     * Currently active online payment tab ('snap' or 'core_api') in the confirmation panel.
+     */
+    public string $selectedPaymentTab = 'snap';
 
     /**
      * Friendly validation or domain error message for storefront checkout.
@@ -111,6 +141,23 @@ class PublicStorefrontPage extends Component
 
         $this->companyId = (int) $resolved->getKey();
         $this->companySlug = $resolved->slug;
+        $this->selectedPaymentTab = $this->onlinePaymentOptions['default_tab'];
+    }
+
+    /**
+     * Resolve allowed public online payment modes and Core API channels for this storefront.
+     *
+     * @return array{
+     *     allows_snap: bool,
+     *     allows_core_api: bool,
+     *     default_tab: string,
+     *     core_channels: list<array{value: string, label: string, is_va: bool}>
+     * }
+     */
+    #[Computed]
+    public function onlinePaymentOptions(): array
+    {
+        return app(PublicOnlinePaymentUiService::class)->resolveOptionsForCompany($this->resolveCompany());
     }
 
     /**
@@ -220,6 +267,8 @@ class PublicStorefrontPage extends Component
      *     id: int,
      *     name: string,
      *     category_name: string|null,
+     *     image_url: string|null,
+     *     initials: string,
      *     variants: list<array{
      *         id: int,
      *         name: string,
@@ -266,6 +315,8 @@ class PublicStorefrontPage extends Component
                     'id' => (int) $productData->product->getKey(),
                     'name' => $productData->product->name,
                     'category_name' => $productData->product->category?->name,
+                    'image_url' => $productData->product->getImageUrl(),
+                    'initials' => $productData->product->getInitials(),
                     'variants' => $variants,
                 ];
             })
@@ -415,8 +466,9 @@ class PublicStorefrontPage extends Component
         }
 
         try {
+            $company = $this->resolveCompany();
             $order = app(PublicStorefrontService::class)->placePublicWebOrder(
-                company: $this->resolveCompany(),
+                company: $company,
                 customerData: [
                     'name' => $this->customerName,
                     'phone' => $this->customerPhone !== '' ? $this->customerPhone : null,
@@ -429,19 +481,132 @@ class PublicStorefrontPage extends Component
             );
 
             $this->submittedOrder = [
+                'order_id' => (int) $order->getKey(),
                 'order_number' => $order->order_number,
                 'formatted_grand_total' => WebLabels::formatRupiah((string) $order->grand_total),
+                'pay_url' => PublicOrderPaymentPage::getUrl([
+                    'companySlug' => $this->companySlug,
+                    'orderNumber' => $order->order_number,
+                ], panel: 'pay'),
                 'track_url' => route('web.laundry.track', [
                     'company' => $this->companySlug,
                     'orderNumber' => $order->order_number,
                 ]),
+                'can_pay_online' => app(MidtransPaymentGeneratorService::class)->isAvailableForCompany($company),
+                'payment_status' => $order->payment_status->value,
+                'payment_mode' => null,
+                'payment_channel' => null,
+                'channel_label' => null,
+                'snap_token' => null,
+                'snap_js_url' => null,
+                'snap_client_key' => null,
+                'payment_url' => null,
+                'qris_string' => null,
+                'qris_image_url' => null,
+                'va_bank' => null,
+                'va_number' => null,
+                'expires_at_label' => null,
+                'gateway_reference' => null,
             ];
+
+            $this->selectedPaymentTab = $this->onlinePaymentOptions['default_tab'];
 
             $this->cart = [];
             $this->voucherCode = '';
             $this->orderNotes = '';
             unset($this->cartSummary);
         } catch (DomainException|InvalidArgumentException $exception) {
+            $this->errorMessage = $exception->getMessage();
+        }
+    }
+
+    /**
+     * Switch the visible online payment tab between Snap and Core API channels.
+     */
+    public function selectPaymentTab(string $tab): void
+    {
+        if (in_array($tab, ['snap', 'core_api'], true)) {
+            $this->selectedPaymentTab = $tab;
+        }
+    }
+
+    /**
+     * Generate a Midtrans Snap online payment link for the newly submitted storefront order.
+     */
+    public function payOnlineWithSnap(): void
+    {
+        $this->selectedPaymentTab = 'snap';
+        $this->initiateOnlinePayment('snap');
+    }
+
+    /**
+     * Generate a Midtrans QRIS charge for the newly submitted storefront order.
+     */
+    public function payOnlineWithQris(): void
+    {
+        $this->selectedPaymentTab = 'core_api';
+        $this->initiateOnlinePayment('qris');
+    }
+
+    /**
+     * Generate a Midtrans Core API Virtual Account charge for the newly submitted storefront order.
+     */
+    public function payOnlineWithVirtualAccount(string $channel): void
+    {
+        $this->selectedPaymentTab = 'core_api';
+        $this->initiateOnlinePayment($channel);
+    }
+
+    /**
+     * Refresh the payment status of the submitted storefront order from the database.
+     */
+    public function refreshPaymentStatus(): void
+    {
+        if ($this->submittedOrder === null) {
+            return;
+        }
+
+        $order = Order::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $this->companyId)
+            ->find((int) $this->submittedOrder['order_id']);
+
+        if ($order instanceof Order) {
+            $this->submittedOrder['payment_status'] = $order->payment_status->value;
+        }
+    }
+
+    /**
+     * Generate a Snap link, QRIS charge, or Bank Virtual Account for the submitted storefront order.
+     */
+    private function initiateOnlinePayment(string $channelType): void
+    {
+        if ($this->submittedOrder === null) {
+            return;
+        }
+
+        $this->errorMessage = null;
+
+        $order = Order::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $this->companyId)
+            ->find((int) $this->submittedOrder['order_id']);
+
+        if (! $order instanceof Order) {
+            $this->errorMessage = 'Pesanan tidak ditemukan.';
+
+            return;
+        }
+
+        try {
+            $instruction = app(PublicOnlinePaymentUiService::class)->generateAndFormatInstruction(
+                order: $order,
+                company: $this->resolveCompany(),
+                channelType: $channelType,
+            );
+
+            $this->submittedOrder = array_merge($this->submittedOrder, $instruction);
+        } catch (DomainException|InvalidArgumentException|\RuntimeException $exception) {
             $this->errorMessage = $exception->getMessage();
         }
     }

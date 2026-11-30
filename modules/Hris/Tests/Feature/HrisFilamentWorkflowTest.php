@@ -43,29 +43,32 @@ class HrisFilamentWorkflowTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure CompanySettingsPage persists HRIS default tax/BPJS toggles strictly for Toko Maju.
+     * Ensure CompanySettingsPage persists HRIS default tax/BPJS toggles strictly for PT Sinergi Karya.
      */
     public function test_company_settings_page_persists_hris_default_payroll_toggles(): void
     {
-        /** Arrange seeded Toko Maju and Gym Sehat. */
+        /** Arrange seeded PT Sinergi Karya and Gym Sehat. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
-        /** Act by enabling default PPh 21 and BPJS toggles on Toko Maju CompanySettingsPage. */
+        /** Act by updating default PPh 21 and BPJS JKK rate on PT Sinergi Karya CompanySettingsPage. */
         Livewire::test(CompanySettingsPage::class)
             ->fillForm([
                 'currency' => 'IDR',
                 'tax_rate' => '0.00',
                 'timezone' => 'Asia/Jakarta',
                 'invoice_prefix' => 'INV-',
-                'payment_gateway_mode' => PaymentGatewayMode::PlatformMidtrans->value,
+                'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans->value,
+                'midtrans_merchant_id' => 'DEMO-SINERGI-M01',
+                'midtrans_server_key' => 'SB-Mid-server-demo-sinergi-karya',
+                'midtrans_client_key' => 'SB-Mid-client-demo-sinergi-karya',
                 'enable_pph21' => true,
                 'enable_bpjs_kesehatan' => true,
                 'enable_bpjs_ketenagakerjaan' => true,
@@ -74,14 +77,14 @@ class HrisFilamentWorkflowTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $tokoSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        $sinergiSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
         $gymSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
 
-        /** Assert Toko Maju updated while Gym Sehat remained untouched. */
-        $this->assertTrue($tokoSettings->enable_pph21);
-        $this->assertTrue($tokoSettings->enable_bpjs_kesehatan);
-        $this->assertTrue($tokoSettings->enable_bpjs_ketenagakerjaan);
-        $this->assertSame('0.0054', $tokoSettings->bpjs_jkk_rate);
+        /** Assert PT Sinergi Karya updated while Gym Sehat remained untouched. */
+        $this->assertTrue($sinergiSettings->enable_pph21);
+        $this->assertTrue($sinergiSettings->enable_bpjs_kesehatan);
+        $this->assertTrue($sinergiSettings->enable_bpjs_ketenagakerjaan);
+        $this->assertSame('0.0054', $sinergiSettings->bpjs_jkk_rate);
 
         $this->assertFalse($gymSettings->enable_pph21);
         $this->assertSame('0.0024', $gymSettings->bpjs_jkk_rate);
@@ -92,19 +95,19 @@ class HrisFilamentWorkflowTest extends TestCase
      */
     public function test_attendance_resource_executes_clock_in_and_clock_out_actions(): void
     {
-        /** Arrange seeded Toko Maju and EMP-001. */
+        /** Arrange seeded PT Sinergi Karya and EMP-001. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $employee = Employee::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('employee_code', 'EMP-001')
             ->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         $targetDate = now()->startOfMonth()->addDays(4);
 
@@ -145,19 +148,19 @@ class HrisFilamentWorkflowTest extends TestCase
      */
     public function test_leave_request_approve_and_reject_actions_update_attendance_correctly(): void
     {
-        /** Arrange seeded Toko Maju (1 pending annual leave for EMP-002 covering 2 days). */
+        /** Arrange seeded PT Sinergi Karya (1 pending annual leave for EMP-002 covering 2 days). */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $pendingLeave = LeaveRequest::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('status', LeaveStatus::Pending->value)
             ->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Act 1: Approve the seeded 2-day leave request via Table Action. */
         Livewire::test(ListLeaveRequests::class)
@@ -215,17 +218,17 @@ class HrisFilamentWorkflowTest extends TestCase
      */
     public function test_end_to_end_filament_payroll_generate_approve_pay_and_accounting_journal(): void
     {
-        /** Arrange seeded Toko Maju with active HRIS and Accounting modules. */
+        /** Arrange seeded PT Sinergi Karya with active HRIS and Accounting modules. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $bankAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('code', '1102')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $bankAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->where('code', '1102')->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Step 1: Generate a fresh payroll run for next month via ListPayrollRuns Header Action. */
         $targetDate = now()->addMonth();

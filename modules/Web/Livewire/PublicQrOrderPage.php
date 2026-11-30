@@ -15,10 +15,13 @@ use Modules\Core\Enums\ProductType;
 use Modules\Core\Models\Category;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Services\PricingCalculatorService;
+use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\PosTable;
+use Modules\Transaction\Services\MidtransPaymentGeneratorService;
 use Modules\Web\Data\CatalogProductData;
 use Modules\Web\Data\CatalogVariantData;
 use Modules\Web\Filament\Support\WebLabels;
+use Modules\Web\Services\PublicOnlinePaymentUiService;
 use Modules\Web\Services\QrOrderService;
 
 /**
@@ -67,14 +70,36 @@ class PublicQrOrderPage extends Component
      * Confirmation payload displayed once the order reaches the kitchen queue.
      *
      * @var array{
+     *     order_id: int,
      *     order_number: string,
      *     table_number: string,
      *     order_status_label: string,
      *     formatted_grand_total: string,
+     *     pay_url: string,
+     *     can_pay_online: bool,
+     *     payment_status: string,
+     *     payment_mode: string|null,
+     *     payment_channel: string|null,
+     *     channel_label: string|null,
+     *     snap_token: string|null,
+     *     snap_js_url: string|null,
+     *     snap_client_key: string|null,
+     *     payment_url: string|null,
+     *     qris_string: string|null,
+     *     qris_image_url: string|null,
+     *     va_bank: string|null,
+     *     va_number: string|null,
+     *     expires_at_label: string|null,
+     *     gateway_reference: string|null,
      *     items: list<array{name: string, qty: string, notes: string|null, kitchen_status_label: string}>
      * }|null
      */
     public ?array $submittedOrder = null;
+
+    /**
+     * Currently active online payment tab ('snap' or 'core_api') in the confirmation panel.
+     */
+    public string $selectedPaymentTab = 'snap';
 
     /**
      * Friendly error message when cart validation or submission fails.
@@ -90,12 +115,40 @@ class PublicQrOrderPage extends Component
 
         $this->tableId = (int) $table->getKey();
         $this->companyId = (int) $table->company_id;
+        $this->selectedPaymentTab = $this->onlinePaymentOptions['default_tab'];
+    }
+
+    /**
+     * Resolve allowed public online payment modes and Core API channels for this outlet.
+     *
+     * @return array{
+     *     allows_snap: bool,
+     *     allows_core_api: bool,
+     *     default_tab: string,
+     *     core_channels: list<array{value: string, label: string, is_va: bool}>
+     * }
+     */
+    #[Computed]
+    public function onlinePaymentOptions(): array
+    {
+        $table = $this->resolveTable();
+
+        if ($table->company === null) {
+            return [
+                'allows_snap' => true,
+                'allows_core_api' => false,
+                'default_tab' => 'snap',
+                'core_channels' => [],
+            ];
+        }
+
+        return app(PublicOnlinePaymentUiService::class)->resolveOptionsForCompany($table->company);
     }
 
     /**
      * Return pre-formatted outlet, branch, and table header metadata.
      *
-     * @return array{company_name: string, branch_name: string, table_number: string, capacity: int}
+     * @return array{company_slug: string, company_name: string, branch_name: string, table_number: string, capacity: int}
      */
     #[Computed]
     public function tableInfo(): array
@@ -103,6 +156,7 @@ class PublicQrOrderPage extends Component
         $table = $this->resolveTable();
 
         return [
+            'company_slug' => $table->company?->slug ?? '',
             'company_name' => $table->company?->name ?? 'Outlet',
             'branch_name' => $table->branch?->name ?? 'Cabang Utama',
             'table_number' => $table->table_number,
@@ -148,6 +202,8 @@ class PublicQrOrderPage extends Component
      *     id: int,
      *     name: string,
      *     category_name: string|null,
+     *     image_url: string|null,
+     *     initials: string,
      *     variants: list<array{
      *         id: int,
      *         name: string,
@@ -189,6 +245,8 @@ class PublicQrOrderPage extends Component
                     'id' => (int) $productData->product->getKey(),
                     'name' => $productData->product->name,
                     'category_name' => $productData->product->category?->name,
+                    'image_url' => $productData->product->getImageUrl(),
+                    'initials' => $productData->product->getInitials(),
                     'variants' => $variants,
                 ];
             })
@@ -327,18 +385,44 @@ class PublicQrOrderPage extends Component
         }
 
         try {
+            $table = $this->resolveTable();
             $order = app(QrOrderService::class)->submitTableOrder(
-                table: $this->resolveTable(),
+                table: $table,
                 items: $items,
                 customerName: trim($this->customerName) !== '' ? trim($this->customerName) : null,
                 notes: trim($this->orderNotes) !== '' ? trim($this->orderNotes) : null,
             );
 
+            $canPayOnline = $table->company !== null
+                && app(MidtransPaymentGeneratorService::class)->isAvailableForCompany($table->company);
+
             $this->submittedOrder = [
+                'order_id' => (int) $order->getKey(),
                 'order_number' => $order->order_number,
                 'table_number' => $this->tableInfo['table_number'],
                 'order_status_label' => WebLabels::orderStatusLabel($order->order_status),
                 'formatted_grand_total' => WebLabels::formatRupiah((string) $order->grand_total),
+                'pay_url' => $this->tableInfo['company_slug'] !== ''
+                    ? PublicOrderPaymentPage::getUrl([
+                        'companySlug' => $this->tableInfo['company_slug'],
+                        'orderNumber' => $order->order_number,
+                    ], panel: 'pay')
+                    : '#',
+                'can_pay_online' => $canPayOnline,
+                'payment_status' => $order->payment_status->value,
+                'payment_mode' => null,
+                'payment_channel' => null,
+                'channel_label' => null,
+                'snap_token' => null,
+                'snap_js_url' => null,
+                'snap_client_key' => null,
+                'payment_url' => null,
+                'qris_string' => null,
+                'qris_image_url' => null,
+                'va_bank' => null,
+                'va_number' => null,
+                'expires_at_label' => null,
+                'gateway_reference' => null,
                 'items' => $order->items->map(static fn ($item): array => [
                     'name' => $item->item_name_snapshot,
                     'qty' => rtrim(rtrim((string) $item->qty, '0'), '.'),
@@ -347,10 +431,111 @@ class PublicQrOrderPage extends Component
                 ])->values()->all(),
             ];
 
+            $this->selectedPaymentTab = $this->onlinePaymentOptions['default_tab'];
+
             $this->cart = [];
             $this->orderNotes = '';
             unset($this->menuItems, $this->cartSummary);
         } catch (DomainException|InvalidArgumentException $exception) {
+            $this->errorMessage = $exception->getMessage();
+        }
+    }
+
+    /**
+     * Switch the visible online payment tab between Snap and Core API channels.
+     */
+    public function selectPaymentTab(string $tab): void
+    {
+        if (in_array($tab, ['snap', 'core_api'], true)) {
+            $this->selectedPaymentTab = $tab;
+        }
+    }
+
+    /**
+     * Generate a Midtrans Snap online payment link for the submitted table order.
+     */
+    public function payOnlineWithSnap(): void
+    {
+        $this->selectedPaymentTab = 'snap';
+        $this->initiateOnlinePayment('snap');
+    }
+
+    /**
+     * Generate a Midtrans QRIS charge for the submitted table order.
+     */
+    public function payOnlineWithQris(): void
+    {
+        $this->selectedPaymentTab = 'core_api';
+        $this->initiateOnlinePayment('qris');
+    }
+
+    /**
+     * Generate a Midtrans Core API Virtual Account charge for the submitted table order.
+     */
+    public function payOnlineWithVirtualAccount(string $channel): void
+    {
+        $this->selectedPaymentTab = 'core_api';
+        $this->initiateOnlinePayment($channel);
+    }
+
+    /**
+     * Refresh the payment status of the submitted table order from the database.
+     */
+    public function refreshPaymentStatus(): void
+    {
+        if ($this->submittedOrder === null) {
+            return;
+        }
+
+        $order = Order::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $this->companyId)
+            ->find((int) $this->submittedOrder['order_id']);
+
+        if ($order instanceof Order) {
+            $this->submittedOrder['payment_status'] = $order->payment_status->value;
+        }
+    }
+
+    /**
+     * Generate a Snap link, QRIS charge, or Bank Virtual Account for the submitted table order.
+     */
+    private function initiateOnlinePayment(string $channelType): void
+    {
+        if ($this->submittedOrder === null) {
+            return;
+        }
+
+        $this->errorMessage = null;
+
+        $order = Order::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $this->companyId)
+            ->find((int) $this->submittedOrder['order_id']);
+
+        if (! $order instanceof Order) {
+            $this->errorMessage = 'Pesanan meja tidak ditemukan.';
+
+            return;
+        }
+
+        $table = $this->resolveTable();
+
+        if ($table->company === null) {
+            $this->errorMessage = 'Perusahaan outlet tidak ditemukan.';
+
+            return;
+        }
+
+        try {
+            $instruction = app(PublicOnlinePaymentUiService::class)->generateAndFormatInstruction(
+                order: $order,
+                company: $table->company,
+                channelType: $channelType,
+            );
+
+            $this->submittedOrder = array_merge($this->submittedOrder, $instruction);
+        } catch (DomainException|InvalidArgumentException|\RuntimeException $exception) {
             $this->errorMessage = $exception->getMessage();
         }
     }

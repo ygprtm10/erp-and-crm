@@ -9,31 +9,41 @@ use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Modules\Platform\Actions\ActivateCompanyModulesAction;
+use Modules\Platform\Database\Seeders\TenantDemoSeeder;
+use Modules\Platform\Enums\ManualPaymentMethodType;
+use Modules\Platform\Enums\MidtransCoreChannel;
+use Modules\Platform\Enums\MidtransDisplayMode;
+use Modules\Platform\Enums\MidtransEnvironment;
+use Modules\Platform\Enums\MidtransPaymentMode;
 use Modules\Platform\Enums\PaymentGatewayMode;
+use Modules\Platform\Models\CompanyBankAccount;
 use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\CompanySetting;
+use Modules\Platform\Models\PlatformPaymentSetting;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
-use Modules\Platform\Models\SaasTenantWallet;
+use Modules\Platform\Services\PlatformPaymentSettingService;
 use Tests\TestCase;
 
 /**
- * Feature tests verifying Platform seeders, idempotency, environment gating, and dual-panel isolation.
+ * Feature tests verifying Platform 10-industry seeders, manual payment methods, idempotency, and dual-panel isolation.
  */
 class PlatformSeedersTest extends TestCase
 {
     use RefreshDatabase;
 
     /**
-     * Ensure DatabaseSeeder populates Super Admin, modules, bundles, and demo tenants with complete relations.
+     * Ensure DatabaseSeeder populates Super Admin, 9 modules, 10 bundles, and all 10 industry demo tenants.
      */
-    public function test_database_seeder_creates_complete_platform_catalog_and_demo_tenants(): void
+    public function test_database_seeder_creates_complete_platform_catalog_and_ten_demo_tenants(): void
     {
         /** Act by executing the root DatabaseSeeder. */
         $this->seed(DatabaseSeeder::class);
 
-        /** Assert Super Admin, 9 modules, and 5 bundles exist with expected attributes. */
+        /** Assert Super Admin, 9 modules, and 10 bundles exist with expected attributes. */
         $admin = User::query()->where('email', 'admin@test.com')->firstOrFail();
         $this->assertTrue($admin->is_super_admin);
         $this->assertTrue(Hash::check('password', $admin->password));
@@ -42,60 +52,106 @@ class PlatformSeedersTest extends TestCase
         $qrOrder = SaasModule::query()->where('slug', 'qr_order')->firstOrFail();
         $this->assertSame(['pos'], $qrOrder->required_modules);
 
-        $this->assertSame(5, SaasBundle::query()->count());
-        $allInOne = SaasBundle::query()->where('slug', 'paket-all-in-one')->firstOrFail();
-        $this->assertCount(9, $allInOne->module_ids);
+        $expectedBundles = [
+            'paket-warung-retail' => ['pos', 'accounting'],
+            'paket-kafe-fnb' => ['pos', 'qr_order', 'accounting', 'web', 'hris'],
+            'paket-laundry' => ['laundry', 'pos', 'accounting', 'web'],
+            'paket-gym-fitness' => ['membership', 'accounting', 'web'],
+            'paket-kost-properti' => ['membership', 'accounting', 'web'],
+            'paket-bimbel-kursus' => ['membership', 'hris', 'kpi', 'accounting', 'web'],
+            'paket-kantoran-hris' => ['hris', 'iot', 'kpi', 'accounting'],
+            'paket-jasa-agensi' => ['accounting', 'web', 'hris', 'kpi'],
+            'paket-salon-barbershop' => ['pos', 'membership', 'hris', 'kpi', 'accounting', 'web'],
+            'paket-all-in-one' => ['accounting', 'pos', 'qr_order', 'hris', 'kpi', 'iot', 'membership', 'laundry', 'web'],
+        ];
 
-        /** Assert Toko Maju and Gym Sehat have settings, zero-balance wallets, and active modules. */
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $tokoSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoWallet = SaasTenantWallet::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        $this->assertSame(10, SaasBundle::query()->count());
+        $modulesById = SaasModule::query()->pluck('slug', 'id');
 
-        $this->assertSame(PaymentGatewayMode::PlatformMidtrans, $tokoSettings->payment_gateway_mode);
-        $this->assertSame('0.0000', $tokoWallet->available_balance);
-        $this->assertTrue($tokoMaju->hasActiveModule('pos'));
-        $this->assertTrue($tokoMaju->hasActiveModule('accounting'));
-        $this->assertTrue($tokoMaju->hasActiveModule('hris'));
-        $this->assertTrue($tokoMaju->hasActiveModule('iot'));
-        $this->assertTrue($tokoMaju->hasActiveModule('kpi'));
-        $this->assertTrue($tokoMaju->hasActiveModule('web'));
-        $this->assertTrue($tokoMaju->hasActiveModule('qr_order'));
-        $this->assertTrue($tokoMaju->hasActiveModule('laundry'));
-        $this->assertFalse($tokoMaju->hasActiveModule('membership'));
+        foreach ($expectedBundles as $bundleSlug => $expectedModuleSlugs) {
+            $bundle = SaasBundle::query()->where('slug', $bundleSlug)->firstOrFail();
+            $this->assertTrue($bundle->is_active);
+            $actualSlugs = array_map(
+                static fn (int $id): string => (string) $modulesById->get($id),
+                $bundle->module_ids ?? [],
+            );
+            $this->assertEqualsCanonicalizing($expectedModuleSlugs, $actualSlugs, "Bundle [{$bundleSlug}] mismatch.");
+        }
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $gymSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $gymWallet = SaasTenantWallet::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        /** Assert all 10 demo companies, settings (6 manual_only, 4 own_midtrans), manual methods, and exact module matrices. */
+        $expectedTenants = [
+            'toko-maju' => ['email' => 'owner@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'accounting']],
+            'gym-sehat' => ['email' => 'owner2@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['membership', 'accounting', 'web']],
+            'kilat-laundry' => ['email' => 'laundry@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['laundry', 'pos', 'accounting', 'web']],
+            'kost-harmoni' => ['email' => 'kost@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['membership', 'accounting', 'web']],
+            'bimbel-cerdas' => ['email' => 'bimbel@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['membership', 'hris', 'kpi', 'accounting', 'web']],
+            'sinergi-karya' => ['email' => 'office@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => true, 'modules' => ['hris', 'iot', 'kpi', 'accounting']],
+            'prima-service' => ['email' => 'jasa@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['accounting', 'web', 'hris', 'kpi']],
+            'kopi-nusantara' => ['email' => 'cafe@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'qr_order', 'accounting', 'web', 'hris']],
+            'gaya-studio' => ['email' => 'salon@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'membership', 'hris', 'kpi', 'accounting', 'web']],
+            'nusantara-group' => ['email' => 'enterprise@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['accounting', 'pos', 'qr_order', 'hris', 'kpi', 'iot', 'membership', 'laundry', 'web']],
+        ];
 
-        $this->assertSame(PaymentGatewayMode::OwnMidtrans, $gymSettings->payment_gateway_mode);
-        $this->assertSame('0.0000', $gymWallet->available_balance);
-        $this->assertTrue($gymSehat->hasActiveModule('membership'));
-        $this->assertFalse($gymSehat->hasActiveModule('pos'));
-        $this->assertFalse($gymSehat->hasActiveModule('hris'));
-        $this->assertFalse($gymSehat->hasActiveModule('iot'));
-        $this->assertFalse($gymSehat->hasActiveModule('kpi'));
-        $this->assertFalse($gymSehat->hasActiveModule('web'));
-        $this->assertFalse($gymSehat->hasActiveModule('qr_order'));
-        $this->assertFalse($gymSehat->hasActiveModule('laundry'));
+        $this->assertSame(10, Company::query()->count());
+        $this->assertSame(11, User::query()->count());
+
+        $allModuleSlugs = SaasModule::query()->pluck('slug')->all();
+
+        foreach ($expectedTenants as $slug => $expectation) {
+            $company = Company::query()->where('slug', $slug)->firstOrFail();
+            $user = User::query()->where('email', $expectation['email'])->firstOrFail();
+            $this->assertFalse($user->is_super_admin);
+            $this->assertTrue(Hash::check('password', $user->password));
+
+            $settings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
+
+            $this->assertSame($expectation['gateway'], $settings->payment_gateway_mode);
+            $this->assertSame($expectation['pph21'], $settings->enable_pph21);
+            $this->assertSame($expectation['pph21'], $settings->enable_bpjs_kesehatan);
+            $this->assertSame($expectation['pph21'], $settings->enable_bpjs_ketenagakerjaan);
+
+            /** Assert every demo tenant has 1 active bank_transfer and 1 active qris_static receiving method. */
+            $methods = CompanyBankAccount::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->get();
+            $this->assertCount(2, $methods);
+            $this->assertTrue($methods->contains(static fn (CompanyBankAccount $m): bool => $m->type === ManualPaymentMethodType::BankTransfer && $m->is_active));
+            $this->assertTrue($methods->contains(static fn (CompanyBankAccount $m): bool => $m->type === ManualPaymentMethodType::QrisStatic && $m->is_active));
+
+            foreach ($allModuleSlugs as $moduleSlug) {
+                $shouldBeActive = in_array($moduleSlug, $expectation['modules'], true);
+                $this->assertSame(
+                    $shouldBeActive,
+                    $company->hasActiveModule($moduleSlug),
+                    "Module [{$moduleSlug}] state mismatch for [{$slug}].",
+                );
+            }
+        }
     }
 
     /**
-     * Ensure running all Platform seeders twice in succession creates zero duplicate rows.
+     * Ensure running all Platform seeders twice in succession creates zero duplicate rows and cleans stale modules.
      */
-    public function test_database_seeder_is_idempotent_when_executed_multiple_times(): void
+    public function test_database_seeder_is_idempotent_and_cleans_stale_entitlements(): void
     {
-        /** Act by executing the full database seeder twice consecutively. */
-        $this->seed(DatabaseSeeder::class);
+        /** Act by executing the full database seeder, adding a stale module on Toko Maju, and re-seeding. */
         $this->seed(DatabaseSeeder::class);
 
-        /** Assert row counts remain exact with no duplicates. */
-        $this->assertSame(3, User::query()->count());
-        $this->assertSame(2, Company::query()->count());
+        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $staleIot = SaasModule::query()->where('slug', 'iot')->firstOrFail();
+        app(ActivateCompanyModulesAction::class)->execute($tokoMaju, [$staleIot->getKey()]);
+        $this->assertTrue($tokoMaju->hasActiveModule('iot'));
+
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(TenantDemoSeeder::class);
+
+        /** Assert exact row counts with no duplicates and stale module removed. */
+        $this->assertFalse($tokoMaju->refresh()->hasActiveModule('iot'));
+        $this->assertSame(11, User::query()->count());
+        $this->assertSame(10, Company::query()->count());
         $this->assertSame(9, SaasModule::query()->count());
-        $this->assertSame(5, SaasBundle::query()->count());
-        $this->assertSame(2, CompanySetting::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(2, SaasTenantWallet::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(9, CompanyModule::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(10, SaasBundle::query()->count());
+        $this->assertSame(10, CompanySetting::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(20, CompanyBankAccount::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(45, CompanyModule::query()->withoutGlobalScope('company')->count());
     }
 
     /**
@@ -118,11 +174,11 @@ class PlatformSeedersTest extends TestCase
         $this->assertSame(1, User::query()->count());
         $this->assertSame(0, Company::query()->count());
         $this->assertSame(9, SaasModule::query()->count());
-        $this->assertSame(5, SaasBundle::query()->count());
+        $this->assertSame(10, SaasBundle::query()->count());
     }
 
     /**
-     * Ensure seeded accounts respect /backoffice authorization and strict /app tenant isolation.
+     * Ensure seeded accounts respect /backoffice authorization and strict /app tenant isolation across all 10 tenants.
      */
     public function test_seeded_users_enforce_backoffice_and_tenant_panel_isolation(): void
     {
@@ -130,28 +186,78 @@ class PlatformSeedersTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $admin = User::query()->where('email', 'admin@test.com')->firstOrFail();
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
-
         $appPanel = Filament::getPanel('app');
 
-        /** Assert tenant lists are strictly isolated per owner. */
-        $this->assertSame(['toko-maju'], $owner1->getTenants($appPanel)->pluck('slug')->all());
-        $this->assertSame(['gym-sehat'], $owner2->getTenants($appPanel)->pluck('slug')->all());
+        $tenantUserMap = [
+            'owner@test.com' => 'toko-maju',
+            'owner2@test.com' => 'gym-sehat',
+            'laundry@test.com' => 'kilat-laundry',
+            'kost@test.com' => 'kost-harmoni',
+            'bimbel@test.com' => 'bimbel-cerdas',
+            'office@test.com' => 'sinergi-karya',
+            'jasa@test.com' => 'prima-service',
+            'cafe@test.com' => 'kopi-nusantara',
+            'salon@test.com' => 'gaya-studio',
+            'enterprise@test.com' => 'nusantara-group',
+        ];
 
         /** Assert Super Admin accesses /backoffice. */
         $this->actingAs($admin)->get('/backoffice')->assertOk();
         $this->flushSession();
 
-        /** Assert owner1 is forbidden from /backoffice and only accesses /app/toko-maju. */
+        foreach ($tenantUserMap as $email => $slug) {
+            $user = User::query()->where('email', $email)->firstOrFail();
+            $this->assertSame([$slug], $user->getTenants($appPanel)->pluck('slug')->all());
+        }
+
+        /** Spot-check HTTP tenant boundary enforcement across distinct tenant owners. */
+        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+
         $this->actingAs($owner1)->get('/backoffice')->assertForbidden();
         $this->actingAs($owner1)->get('/app/toko-maju')->assertOk();
-        $this->actingAs($owner1)->get('/app/gym-sehat')->assertNotFound();
+        $this->actingAs($owner1)->get('/app/sinergi-karya')->assertNotFound();
         $this->flushSession();
 
-        /** Assert owner2 is forbidden from /backoffice and only accesses /app/gym-sehat. */
-        $this->actingAs($owner2)->get('/backoffice')->assertForbidden();
-        $this->actingAs($owner2)->get('/app/gym-sehat')->assertOk();
-        $this->actingAs($owner2)->get('/app/toko-maju')->assertNotFound();
+        $this->actingAs($officeOwner)->get('/backoffice')->assertForbidden();
+        $this->actingAs($officeOwner)->get('/app/sinergi-karya')->assertOk();
+        $this->actingAs($officeOwner)->get('/app/toko-maju')->assertNotFound();
+    }
+
+    /**
+     * Ensure DatabaseSeeder never runs LocalPlatformMidtransSeeder in testing and verify encrypted seeding integrity.
+     */
+    public function test_database_seeder_skips_local_platform_midtrans_seeder_in_testing_and_encryption_works(): void
+    {
+        /** Arrange testing environment and run root DatabaseSeeder. */
+        $this->assertSame('testing', $this->app['env']);
+        $this->seed(DatabaseSeeder::class);
+
+        /** Assert platform_payment_settings was NOT populated automatically during testing seed. */
+        $this->assertSame(0, PlatformPaymentSetting::query()->count());
+
+        /** Act by invoking PlatformPaymentSettingService::updateSettings() as used by the local seeder. */
+        $seeded = app(PlatformPaymentSettingService::class)->updateSettings([
+            'is_enabled' => true,
+            'environment' => MidtransEnvironment::Sandbox,
+            'merchant_id' => 'LOCAL-MERCHANT-01',
+            'client_key' => 'SB-Mid-client-local-seeder',
+            'server_key' => 'SB-Mid-server-local-seeder',
+            'payment_display_mode' => MidtransDisplayMode::Both,
+            'default_payment_mode' => MidtransPaymentMode::Snap,
+            'enabled_core_channels' => MidtransCoreChannel::values(),
+        ]);
+
+        /** Assert credentials are encrypted in raw DB storage while decrypted cleanly by the model/service. */
+        $rawRow = DB::table('platform_payment_settings')->where('id', $seeded->getKey())->first();
+        $this->assertNotNull($rawRow);
+        $this->assertNotSame('SB-Mid-server-local-seeder', $rawRow->server_key);
+        $this->assertNotSame('SB-Mid-client-local-seeder', $rawRow->client_key);
+
+        $resolved = app(PlatformPaymentSettingService::class)->resolveActiveConfig();
+        $this->assertTrue($resolved['is_enabled']);
+        $this->assertSame('LOCAL-MERCHANT-01', $resolved['merchant_id']);
+        $this->assertSame('SB-Mid-server-local-seeder', $resolved['server_key']);
+        $this->assertSame('SB-Mid-client-local-seeder', $resolved['client_key']);
     }
 }

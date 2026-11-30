@@ -8,35 +8,21 @@ use Illuminate\Support\Facades\DB;
 use Modules\Platform\Enums\PaymentGatewayMode;
 use Modules\Platform\Events\CompanyRegistered;
 use Modules\Platform\Models\CompanySetting;
-use Modules\Platform\Models\SaasTenantWallet;
 
 /**
- * Provisions default Platform escrow wallet and company settings upon company registration.
+ * Provisions default manual-only company settings upon company registration (Zero Fund Holding).
  */
 class InitializeTenantPlatformDefaults
 {
     /**
-     * Create the initial zero-balance wallet and default platform_midtrans settings row.
+     * Create the initial per-column company_settings row defaulting to manual_only mode.
      */
     public function handle(CompanyRegistered $event): void
     {
         $companyId = $event->company->getKey();
 
         DB::transaction(function () use ($companyId): void {
-            /** Ensure each registered tenant starts with a zero-balance escrow wallet. */
-            SaasTenantWallet::query()
-                ->withoutGlobalScope('company')
-                ->firstOrCreate(
-                    ['company_id' => $companyId],
-                    [
-                        'available_balance' => '0.0000',
-                        'pending_balance' => '0.0000',
-                        'total_earned' => '0.0000',
-                        'total_withdrawn' => '0.0000',
-                    ],
-                );
-
-            /** Provision default per-column settings using Platform Midtrans escrow mode. */
+            /** Provision default per-column settings defaulting to manual_only direct tenant collection. */
             CompanySetting::query()
                 ->withoutGlobalScope('company')
                 ->firstOrCreate(
@@ -45,7 +31,7 @@ class InitializeTenantPlatformDefaults
                         'currency' => 'IDR',
                         'tax_rate' => '0.00',
                         'timezone' => 'Asia/Jakarta',
-                        'payment_gateway_mode' => PaymentGatewayMode::PlatformMidtrans,
+                        'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
                         'midtrans_is_production' => false,
                         'invoice_prefix' => 'INV-',
                         'enable_pph21' => false,

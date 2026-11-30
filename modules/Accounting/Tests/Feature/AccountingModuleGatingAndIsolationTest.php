@@ -10,7 +10,6 @@ use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
-use Modules\Accounting\Actions\SeedDefaultAccountsAction;
 use Modules\Accounting\Enums\AccountType;
 use Modules\Accounting\Filament\AccountingPlugin;
 use Modules\Accounting\Filament\Pages\FinancialReportPage;
@@ -25,10 +24,9 @@ use Modules\Accounting\Models\Expense;
 use Modules\Accounting\Models\Journal;
 use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\JournalPostingService;
+use Modules\Core\Enums\ProductType;
 use Modules\Core\Filament\Resources\ProductResource\Pages\EditProduct;
 use Modules\Core\Models\Product;
-use Modules\Platform\Actions\ActivateCompanyModulesAction;
-use Modules\Platform\Models\SaasModule;
 use Tests\TestCase;
 
 /**
@@ -39,11 +37,11 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure Toko Maju (accounting active) accesses all Accounting UIs while Gym Sehat receives 403 Forbidden.
+     * Ensure Toko Maju (accounting active) accesses all Accounting UIs while an unsubscribed tenant receives 403 Forbidden.
      */
-    public function test_requires_module_allows_toko_maju_and_forbids_gym_sehat(): void
+    public function test_requires_module_allows_toko_maju_and_forbids_unsubscribed_tenant(): void
     {
-        /** Arrange seeded demo tenants where only Toko Maju has accounting active. */
+        /** Arrange seeded Toko Maju (accounting active) and an isolated tenant without accounting. */
         $this->seed(DatabaseSeeder::class);
 
         $appPanel = Filament::getPanel('app');
@@ -51,9 +49,11 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
         $this->assertSame('accounting', AccountingPlugin::make()->getId());
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+
+        $unsubscribedOwner = User::factory()->create(['is_super_admin' => false]);
+        $unsubscribedCompany = Company::factory()->create(['slug' => 'tenant-no-accounting']);
+        $unsubscribedCompany->users()->attach($unsubscribedOwner->getKey(), ['is_owner' => true]);
 
         /** Assert Toko Maju owner can access all Accounting resources and FinancialReportPage. */
         $this->actingAs($owner1);
@@ -75,23 +75,23 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
 
         $this->flushSession();
 
-        /** Assert Gym Sehat owner (without accounting subscription) receives 403 Forbidden on all Accounting routes. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Assert unsubscribed owner receives 403 Forbidden on all Accounting routes. */
+        $this->actingAs($unsubscribedOwner);
+        Filament::setTenant($unsubscribedCompany, isQuiet: true);
 
         $this->assertFalse(AccountResource::canAccess());
         $this->assertFalse(JournalResource::canAccess());
         $this->assertFalse(ExpenseResource::canAccess());
         $this->assertFalse(FinancialReportPage::canAccess());
 
-        $this->get(AccountResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
-        $this->get(JournalResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
-        $this->get(ExpenseResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
-        $this->get(FinancialReportPage::getUrl(['tenant' => $gymSehat]))->assertForbidden();
+        $this->get(AccountResource::getUrl('index', ['tenant' => $unsubscribedCompany]))->assertForbidden();
+        $this->get(JournalResource::getUrl('index', ['tenant' => $unsubscribedCompany]))->assertForbidden();
+        $this->get(ExpenseResource::getUrl('index', ['tenant' => $unsubscribedCompany]))->assertForbidden();
+        $this->get(FinancialReportPage::getUrl(['tenant' => $unsubscribedCompany]))->assertForbidden();
     }
 
     /**
-     * Ensure accounts, journals, and expenses remain strictly isolated even when both tenants activate accounting.
+     * Ensure accounts, journals, and expenses remain strictly isolated between Toko Maju and Gym Sehat.
      */
     public function test_enforces_cross_tenant_isolation_for_accounts_journals_and_expenses(): void
     {
@@ -102,9 +102,7 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        $accountingModule = SaasModule::query()->where('slug', 'accounting')->firstOrFail();
-        app(ActivateCompanyModulesAction::class)->execute($gymSehat, [$accountingModule->getKey()]);
-        $gymAccounts = app(SeedDefaultAccountsAction::class)->execute($gymSehat)->keyBy('code');
+        $gymAccounts = Account::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->get()->keyBy('code');
 
         $gymJournal = app(JournalPostingService::class)->createAndPostJournal(
             company: $gymSehat,
@@ -145,20 +143,29 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
     }
 
     /**
-     * Ensure ProductResource shows accounting mapping fields for Toko Maju and hides them for Gym Sehat.
+     * Ensure ProductResource shows accounting mapping fields for accounting-active tenants and hides them otherwise.
      */
     public function test_product_resource_shows_accounting_mapping_only_when_accounting_module_is_active(): void
     {
-        /** Arrange seeded Toko Maju (accounting active) and Gym Sehat (accounting inactive). */
+        /** Arrange seeded Toko Maju (accounting active) and an isolated tenant without accounting. */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-
         $tokoProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+
+        $unsubscribedOwner = User::factory()->create(['is_super_admin' => false]);
+        $unsubscribedCompany = Company::factory()->create(['slug' => 'tenant-no-acc-product']);
+        $unsubscribedCompany->users()->attach($unsubscribedOwner->getKey(), ['is_owner' => true]);
+
+        $unsubscribedProduct = Product::query()->withoutGlobalScope('company')->create([
+            'company_id' => $unsubscribedCompany->getKey(),
+            'name' => 'Produk Tanpa Akuntansi',
+            'slug' => 'produk-tanpa-akuntansi',
+            'type' => ProductType::Goods,
+            'track_stock' => false,
+            'show_on_web' => false,
+        ]);
 
         /** Assert Toko Maju sees all 3 accounting mapping fields on EditProduct. */
         $this->actingAs($owner1);
@@ -175,11 +182,11 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
 
         $this->flushSession();
 
-        /** Assert Gym Sehat hides all 3 accounting mapping fields on EditProduct. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Assert unsubscribed tenant hides all 3 accounting mapping fields on EditProduct. */
+        $this->actingAs($unsubscribedOwner);
+        Filament::setTenant($unsubscribedCompany, isQuiet: true);
 
-        Livewire::test(EditProduct::class, ['record' => $gymProduct->getKey()])
+        Livewire::test(EditProduct::class, ['record' => $unsubscribedProduct->getKey()])
             ->assertFormFieldIsHidden('income_account_id')
             ->assertFormFieldIsHidden('cogs_account_id')
             ->assertFormFieldIsHidden('inventory_account_id');

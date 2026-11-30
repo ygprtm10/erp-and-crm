@@ -83,7 +83,7 @@ class KpiTenancyAndSeederTest extends TestCase
     }
 
     /**
-     * Ensure DatabaseSeeder runs KpiDemoSeeder idempotently, gates kpi on Toko Maju only, and links paid orders.
+     * Ensure DatabaseSeeder runs KpiDemoSeeder idempotently across KPI-enabled tenants and excludes Toko Maju / Gym Sehat.
      */
     public function test_database_seeder_runs_kpi_demo_idempotently_and_enforces_module_gating(): void
     {
@@ -91,17 +91,30 @@ class KpiTenancyAndSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
         $this->seed(DatabaseSeeder::class);
 
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $gayaStudio = Company::query()->where('slug', 'gaya-studio')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        /** Assert KPI module is active only on Toko Maju. */
-        $this->assertTrue($tokoMaju->hasActiveModule('kpi'));
-        $this->assertFalse($gymSehat->hasActiveModule('kpi'));
+        /** Assert KPI module is active on KPI-enabled tenants and inactive on Toko Maju & Gym Sehat. */
+        foreach (['sinergi-karya', 'bimbel-cerdas', 'prima-service', 'gaya-studio', 'nusantara-group'] as $slug) {
+            $company = Company::query()->where('slug', $slug)->firstOrFail();
+            $this->assertTrue($company->hasActiveModule('kpi'), "Expected {$slug} to have KPI active.");
+            $this->assertSame(4, KpiBonusTier::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+            $this->assertSame(1, KpiPeriod::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+        }
 
-        /** Assert zero duplicates for bonus tiers, indicators, periods, and evaluations. */
-        $this->assertSame(4, KpiBonusTier::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        foreach ([$tokoMaju, $gymSehat] as $excluded) {
+            $this->assertFalse($excluded->hasActiveModule('kpi'));
+            $this->assertSame(0, KpiIndicator::query()->withoutGlobalScope('company')->where('company_id', $excluded->getKey())->count());
+            $this->assertSame(0, KpiEvaluation::query()->withoutGlobalScope('company')->where('company_id', $excluded->getKey())->count());
+        }
 
-        $indicators = KpiIndicator::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->get();
+        /** Assert PT Sinergi Karya uses twelve_week period type with 100.00% indicator weights. */
+        $sinergiPeriod = KpiPeriod::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $this->assertSame(KpiPeriodType::TwelveWeek, $sinergiPeriod->period_type);
+
+        $indicators = KpiIndicator::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->get();
         $this->assertCount(4, $indicators);
         $totalWeight = $indicators->reduce(
             static fn (string $carry, KpiIndicator $ind): string => bcadd($carry, (string) $ind->default_weight, 2),
@@ -109,35 +122,32 @@ class KpiTenancyAndSeederTest extends TestCase
         );
         $this->assertSame('100.00', $totalWeight);
 
-        $this->assertSame(1, KpiPeriod::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-
-        $empOne = Employee::query()
+        /** Assert Gaya Studio paid grooming order TRX-SALON-POS-001 links to EMP-001 and feeds sales_revenue KPI. */
+        $salonEmpOne = Employee::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $gayaStudio->getKey())
             ->where('employee_code', 'EMP-001')
             ->firstOrFail();
 
-        /** Assert seeded paid order TRX-SEED-001 was linked to EMP-001. */
-        $seedOrder = Order::query()
+        $salonOrder = Order::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
-            ->where('order_number', 'TRX-SEED-001')
+            ->where('company_id', $gayaStudio->getKey())
+            ->where('order_number', 'TRX-SALON-POS-001')
             ->firstOrFail();
-        $this->assertSame($empOne->getKey(), $seedOrder->salesperson_employee_id);
+        $this->assertSame($salonEmpOne->getKey(), $salonOrder->salesperson_employee_id);
 
-        /** Assert EMP-001 evaluation is approved with non-zero sales_revenue actuals and bonus computed. */
-        $empOneEval = KpiEvaluation::query()
+        $salonEval = KpiEvaluation::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
-            ->where('employee_id', $empOne->getKey())
+            ->where('company_id', $gayaStudio->getKey())
+            ->where('employee_id', $salonEmpOne->getKey())
             ->firstOrFail();
-        $this->assertSame(KpiEvaluationStatus::Approved, $empOneEval->status);
-        $this->assertSame('100.00', $empOneEval->total_weight);
-        $this->assertNotNull($empOneEval->grade);
+        $this->assertSame(KpiEvaluationStatus::Approved, $salonEval->status);
+        $this->assertSame('100.00', $salonEval->total_weight);
+        $this->assertNotNull($salonEval->grade);
 
         $salesItem = KpiEvaluationItem::query()
             ->withoutGlobalScope('company')
-            ->where('kpi_evaluation_id', $empOneEval->getKey())
+            ->where('kpi_evaluation_id', $salonEval->getKey())
             ->where('metric_type_snapshot', KpiMetricType::SalesRevenue->value)
             ->firstOrFail();
         $this->assertTrue($salesItem->is_auto_synced);

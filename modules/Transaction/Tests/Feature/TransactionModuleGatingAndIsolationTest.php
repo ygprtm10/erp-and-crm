@@ -25,6 +25,7 @@ use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Filament\Pages\PosCashierPage;
 use Modules\Transaction\Filament\Resources\OrderResource;
 use Modules\Transaction\Filament\Resources\OrderResource\Pages\ListOrders;
+use Modules\Transaction\Filament\Resources\PaymentVerificationResource;
 use Modules\Transaction\Filament\Resources\PosShiftResource;
 use Modules\Transaction\Filament\Resources\PosTableResource;
 use Modules\Transaction\Filament\Resources\PosTableResource\Pages\CreatePosTable;
@@ -111,27 +112,34 @@ class TransactionModuleGatingAndIsolationTest extends TestCase
         ]);
 
         $appPanel = Filament::getPanel('app');
+        $posPanel = Filament::getPanel('pos');
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        /** Assert Toko Maju accesses Order, PosShift, and PosCashierPage, while PosTable returns 403. */
+        /** Assert Toko Maju accesses Order and PosShift on app panel, PosCashierPage on pos panel, while PosTable returns 403. */
         $this->actingAs($owner1);
         Filament::setCurrentPanel($appPanel);
         Filament::setTenant($tokoMaju, isQuiet: true);
 
         $this->assertTrue(OrderResource::canAccess());
         $this->assertTrue(PosShiftResource::canAccess());
-        $this->assertTrue(PosCashierPage::canAccess());
         $this->assertFalse(PosTableResource::canAccess());
 
         $this->get(OrderResource::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
         $this->get(PosShiftResource::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
-        $this->get(PosCashierPage::getUrl(['tenant' => $tokoMaju]))->assertOk();
         $this->get(PosTableResource::getUrl('index', ['tenant' => $tokoMaju]))->assertForbidden();
+        $this->get('/app/'.$tokoMaju->slug.'/pos-cashier')->assertNotFound();
+
+        Filament::setCurrentPanel($posPanel);
+        Filament::setTenant($tokoMaju, isQuiet: true);
+        $this->assertTrue(PosCashierPage::canAccess());
+        $this->get(PosCashierPage::getUrl(panel: 'pos', tenant: $tokoMaju))->assertOk();
 
         /** Activate qr_order module for Toko Maju and verify PosTableResource becomes accessible and creates QR table. */
+        Filament::setCurrentPanel($appPanel);
+        Filament::setTenant($tokoMaju, isQuiet: true);
         $qrModule = SaasModule::query()->where('slug', 'qr_order')->firstOrFail();
         app(ActivateCompanyModulesAction::class)->execute($tokoMaju, [$qrModule->getKey()]);
 
@@ -151,18 +159,84 @@ class TransactionModuleGatingAndIsolationTest extends TestCase
         $this->assertTrue(PosTable::query()->where('table_number', 'T-02')->exists());
         $this->flushSession();
 
-        /** Assert Gym Sehat accesses OrderResource, while PosShift, PosCashierPage, and PosTable return 403. */
+        /** Assert Gym Sehat accesses OrderResource & PaymentVerificationResource, while PosShift, PosCashierPage, and PosTable return 403. */
         $this->actingAs($owner2);
+        Filament::setCurrentPanel($appPanel);
         Filament::setTenant($gymSehat, isQuiet: true);
 
         $this->assertTrue(OrderResource::canAccess());
+        $this->assertTrue(PaymentVerificationResource::canAccess());
         $this->assertFalse(PosShiftResource::canAccess());
-        $this->assertFalse(PosCashierPage::canAccess());
         $this->assertFalse(PosTableResource::canAccess());
 
         $this->get(OrderResource::getUrl('index', ['tenant' => $gymSehat]))->assertOk();
+        $this->get(OrderResource::getUrl('create', ['tenant' => $gymSehat]))->assertOk();
+        $this->get(PaymentVerificationResource::getUrl('index', ['tenant' => $gymSehat]))->assertOk();
         $this->get(PosShiftResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
-        $this->get(PosCashierPage::getUrl(['tenant' => $gymSehat]))->assertForbidden();
         $this->get(PosTableResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
+
+        Filament::setCurrentPanel($posPanel);
+        Filament::setTenant($gymSehat, isQuiet: true);
+        $this->assertFalse(PosCashierPage::canAccess());
+        $this->get(PosCashierPage::getUrl(panel: 'pos', tenant: $gymSehat))->assertForbidden();
+    }
+
+    /**
+     * Ensure /pos/{slug} renders fullscreen workspace without sidebar, enforces 403 gating, and isolates tenants.
+     */
+    public function test_pos_panel_renders_workspace_without_sidebar_and_enforces_gating_and_cross_tenant_isolation(): void
+    {
+        /** Arrange seeded tenants: Toko Maju (pos active), Kopi Nusantara (pos active), and Gym Sehat (no pos). */
+        $this->seed(DatabaseSeeder::class);
+
+        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
+        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+
+        /** Assert Toko Maju renders /pos/toko-maju with fullscreen & admin return controls and no sidebar. */
+        $this->actingAs($owner1);
+        $this->get('/pos/toko-maju')
+            ->assertOk()
+            ->assertSee('Layar Penuh')
+            ->assertSee('Kembali ke Panel Admin')
+            ->assertSee('/app/toko-maju')
+            ->assertDontSee('fi-sidebar', false);
+
+        /** Assert cross-tenant access by owner1 to /pos/kopi-nusantara is denied. */
+        $crossTenantResponse = $this->get('/pos/kopi-nusantara');
+        $this->assertTrue(in_array($crossTenantResponse->getStatusCode(), [403, 404], true));
+
+        $this->flushSession();
+
+        /** Assert Gym Sehat (without pos module) receives 403 Forbidden on /pos/gym-sehat. */
+        $this->actingAs($owner2);
+        $this->get('/pos/gym-sehat')->assertForbidden();
+    }
+
+    /**
+     * Ensure AppPanelProvider renders the Kasir POS navigation link to /pos/{slug} only when pos module is active.
+     */
+    public function test_app_panel_navigation_shows_kasir_pos_link_only_for_tenants_with_pos_module(): void
+    {
+        /** Arrange seeded Toko Maju (with pos) and Gym Sehat (without pos). */
+        $this->seed(DatabaseSeeder::class);
+
+        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
+        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+
+        /** Assert Toko Maju sees Kasir POS item pointing to /pos/toko-maju in AppPanelProvider sidebar. */
+        $this->actingAs($owner1);
+        $this->get('/app/toko-maju')
+            ->assertOk()
+            ->assertSee('Kasir POS')
+            ->assertSee('/pos/toko-maju');
+
+        $this->flushSession();
+
+        /** Assert Gym Sehat does not see Kasir POS item or /pos/gym-sehat in AppPanelProvider sidebar. */
+        $this->actingAs($owner2);
+        $this->get('/app/gym-sehat')
+            ->assertOk()
+            ->assertDontSee('Kasir POS')
+            ->assertDontSee('/pos/gym-sehat');
     }
 }

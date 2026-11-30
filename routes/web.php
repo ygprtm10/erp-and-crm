@@ -1,7 +1,7 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
+declare(strict_types=1);
 
-Route::get('/', function () {
-    return view('welcome');
-});
+/**
+ * Global web routes entry point; root SaaS landing route is registered by the Platform module.
+ */

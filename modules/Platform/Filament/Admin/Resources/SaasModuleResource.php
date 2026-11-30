@@ -33,6 +33,11 @@ class SaasModuleResource extends Resource
     protected static ?string $model = SaasModule::class;
 
     /**
+     * Disable tenant scoping on the non-tenant Super Admin panel.
+     */
+    protected static bool $isScopedToTenant = false;
+
+    /**
      * The sidebar navigation icon for this resource.
      */
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquares2x2;

@@ -33,6 +33,7 @@ class ActivateCompanyModulesAction
         ?CarbonInterface $expiresAt = null,
         CompanyModuleStatus $status = CompanyModuleStatus::Active,
         ?array $limits = null,
+        bool $preserveLongerDependencyExpiry = false,
     ): Collection {
         $resolvedIds = $this->collectTargetModuleIds($moduleIds, $bundle);
 
@@ -42,10 +43,40 @@ class ActivateCompanyModulesAction
 
         $modules = $this->resolveModulesWithDependencies($resolvedIds);
 
-        return DB::transaction(function () use ($company, $modules, $expiresAt, $status, $limits): Collection {
+        return DB::transaction(function () use (
+            $company,
+            $modules,
+            $resolvedIds,
+            $expiresAt,
+            $status,
+            $limits,
+            $preserveLongerDependencyExpiry,
+        ): Collection {
             $entitlements = new Collection;
 
             foreach ($modules as $module) {
+                $isDirectTarget = in_array((int) $module->getKey(), $resolvedIds, true);
+
+                if ($preserveLongerDependencyExpiry && ! $isDirectTarget) {
+                    $existing = CompanyModule::query()
+                        ->withoutGlobalScope('company')
+                        ->where('company_id', $company->getKey())
+                        ->where('module_id', $module->getKey())
+                        ->first();
+
+                    /** Preserve an active dependency entitlement whose expiration already exceeds the target date. */
+                    if ($existing instanceof CompanyModule && $existing->status === CompanyModuleStatus::Active) {
+                        $existingCoversTarget = $existing->expires_at === null
+                            || ($expiresAt !== null && $existing->expires_at->greaterThanOrEqualTo($expiresAt));
+
+                        if ($existingCoversTarget) {
+                            $entitlements->push($existing);
+
+                            continue;
+                        }
+                    }
+                }
+
                 /** Upsert each entitlement bypassing tenant global scope for admin/webhook execution. */
                 $entitlement = CompanyModule::query()
                     ->withoutGlobalScope('company')

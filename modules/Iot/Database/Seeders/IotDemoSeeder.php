@@ -15,51 +15,86 @@ use Modules\Iot\Enums\IotLogStatus;
 use Modules\Iot\Enums\IotScanType;
 use Modules\Iot\Models\IotAttendanceLog;
 use Modules\Iot\Models\IotDevice;
-use Modules\Platform\Actions\ActivateCompanyModulesAction;
-use Modules\Platform\Enums\CompanyModuleStatus;
-use Modules\Platform\Models\SaasModule;
 
 /**
- * Idempotently activates IoT for Toko Maju and seeds an ESP32 demo device, employee RFID UIDs, and sample logs.
+ * Idempotently seeds ESP32 devices, employee RFID UIDs, and sample scan logs strictly for IoT-enabled demo tenants.
  */
 class IotDemoSeeder extends Seeder
 {
     /**
-     * Deterministic demo plaintext token for local/testing ESP32 curl and hardware tests.
+     * Deterministic demo plaintext token for PT Sinergi Karya ESP32 attendance terminal.
      */
-    public const string DEMO_PLAIN_TOKEN = 'iot_demo_toko_maju_esp32_token';
+    public const string DEMO_PLAIN_TOKEN = 'iot_demo_sinergi_esp32_token';
 
     /**
-     * Run the database seeds in local/testing environments.
+     * Deterministic demo plaintext token for Nusantara Group ESP32 attendance terminal.
+     */
+    public const string DEMO_NUSANTARA_PLAIN_TOKEN = 'iot_demo_nusantara_esp32_token';
+
+    /**
+     * Run the database seeds strictly in local and testing environments.
      */
     public function run(): void
     {
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->first();
-
-        if (! $tokoMaju instanceof Company) {
+        if (! app()->environment(['local', 'testing'])) {
             return;
         }
 
-        /** Activate IoT strictly for Toko Maju so Gym Sehat remains unsubscribed for RequiresModule checks. */
-        $iotModule = SaasModule::query()->where('slug', 'iot')->first();
+        $targets = [
+            'sinergi-karya' => [
+                'device_code' => 'ESP32-SINERGI-01',
+                'device_name' => 'ESP32 Lobby PT Sinergi Karya',
+                'plain_token' => self::DEMO_PLAIN_TOKEN,
+                'mac_address' => 'AA:BB:CC:DD:EE:01',
+                'uid_emp1' => 'UID-SINERGI-001',
+                'uid_emp2' => 'UID-SINERGI-002',
+                'uid_unregistered' => 'UID-SINERGI-NEW-999',
+            ],
+            'nusantara-group' => [
+                'device_code' => 'ESP32-NUSANTARA-01',
+                'device_name' => 'ESP32 Lobby Nusantara Group',
+                'plain_token' => self::DEMO_NUSANTARA_PLAIN_TOKEN,
+                'mac_address' => 'AA:BB:CC:DD:EE:02',
+                'uid_emp1' => 'UID-NUSANTARA-001',
+                'uid_emp2' => 'UID-NUSANTARA-002',
+                'uid_unregistered' => 'UID-NUSANTARA-NEW-999',
+            ],
+        ];
 
-        if ($iotModule instanceof SaasModule) {
-            app(ActivateCompanyModulesAction::class)->execute(
-                company: $tokoMaju,
-                moduleIds: [$iotModule->getKey()],
-                expiresAt: now()->addYear(),
-                status: CompanyModuleStatus::Active,
-            );
+        foreach ($targets as $slug => $config) {
+            $company = Company::query()->where('slug', $slug)->first();
+
+            if (! $company instanceof Company || ! $company->hasActiveModule('iot')) {
+                continue;
+            }
+
+            $this->seedCompanyIot($company, $config);
         }
+    }
 
-        $companyId = $tokoMaju->getKey();
+    /**
+     * Provision deterministic ESP32 hardware device, employee RFID UIDs, and sample scan logs for one tenant.
+     *
+     * @param  array{
+     *     device_code: string,
+     *     device_name: string,
+     *     plain_token: string,
+     *     mac_address: string,
+     *     uid_emp1: string,
+     *     uid_emp2: string,
+     *     uid_unregistered: string
+     * }  $config
+     */
+    private function seedCompanyIot(Company $company, array $config): void
+    {
+        $companyId = (int) $company->getKey();
         $mainBranch = Branch::query()
             ->withoutGlobalScope('company')
             ->where('company_id', $companyId)
-            ->where('code', 'MAIN')
+            ->orderByDesc('is_main')
+            ->orderBy('id')
             ->first();
 
-        /** Assign deterministic RFID card UIDs to Toko Maju demo employees. */
         $empOne = Employee::query()
             ->withoutGlobalScope('company')
             ->where('company_id', $companyId)
@@ -67,7 +102,7 @@ class IotDemoSeeder extends Seeder
             ->first();
 
         if ($empOne instanceof Employee) {
-            $empOne->update(['rfid_uid' => 'UID-EMP-001']);
+            $empOne->update(['rfid_uid' => $config['uid_emp1']]);
         }
 
         $empTwo = Employee::query()
@@ -77,7 +112,7 @@ class IotDemoSeeder extends Seeder
             ->first();
 
         if ($empTwo instanceof Employee) {
-            $empTwo->update(['rfid_uid' => 'UID-EMP-002']);
+            $empTwo->update(['rfid_uid' => $config['uid_emp2']]);
         }
 
         /** Upsert the deterministic local demo ESP32 device storing only the SHA-256 hash. */
@@ -86,25 +121,25 @@ class IotDemoSeeder extends Seeder
             ->updateOrCreate(
                 [
                     'company_id' => $companyId,
-                    'device_code' => 'ESP32-PUSAT-01',
+                    'device_code' => $config['device_code'],
                 ],
                 [
                     'branch_id' => $mainBranch?->getKey(),
-                    'name' => 'ESP32 Lobby Pusat',
+                    'name' => $config['device_name'],
                     'device_type' => IotDeviceType::AttendanceRfid,
-                    'api_token_hash' => hash('sha256', self::DEMO_PLAIN_TOKEN),
-                    'token_prefix' => substr(self::DEMO_PLAIN_TOKEN, 0, 12),
+                    'api_token_hash' => hash('sha256', $config['plain_token']),
+                    'token_prefix' => substr($config['plain_token'], 0, 12),
                     'firmware_version' => '1.0.0',
-                    'mac_address' => 'AA:BB:CC:DD:EE:01',
+                    'mac_address' => $config['mac_address'],
                     'last_ip_address' => '127.0.0.1',
                     'status' => IotDeviceStatus::Active,
                     'cooldown_seconds' => 60,
                     'last_heartbeat_at' => now(),
-                    'notes' => 'Demo ESP32 attendance terminal for Toko Maju main branch',
+                    'notes' => "Demo ESP32 attendance terminal for {$company->name}",
                 ],
             );
 
-        /** Seed two sample logs idempotently (one processed and one unregistered UID for card binding testing). */
+        /** Seed two sample logs idempotently (one processed and one unregistered UID for card binding). */
         $hasLogs = IotAttendanceLog::query()
             ->withoutGlobalScope('company')
             ->where('company_id', $companyId)
@@ -133,13 +168,13 @@ class IotDemoSeeder extends Seeder
                 'iot_device_id' => $device->getKey(),
                 'employee_id' => $empOne?->getKey(),
                 'attendance_id' => $empOneAttendance?->getKey(),
-                'scanned_uid' => 'UID-EMP-001',
+                'scanned_uid' => $config['uid_emp1'],
                 'scan_type' => IotScanType::ClockIn,
                 'status' => IotLogStatus::Processed,
                 'device_timestamp' => $processedAt,
                 'processed_at' => $processedAt,
                 'raw_payload' => [
-                    'uid' => 'UID-EMP-001',
+                    'uid' => $config['uid_emp1'],
                     'device_timestamp' => $processedAt->toIso8601String(),
                 ],
                 'response_message' => 'Absen Masuk OK',
@@ -154,13 +189,13 @@ class IotDemoSeeder extends Seeder
                 'iot_device_id' => $device->getKey(),
                 'employee_id' => null,
                 'attendance_id' => null,
-                'scanned_uid' => 'UID-NEW-9999',
+                'scanned_uid' => $config['uid_unregistered'],
                 'scan_type' => IotScanType::Unknown,
                 'status' => IotLogStatus::UnregisteredUid,
                 'device_timestamp' => $unregisteredAt,
                 'processed_at' => $unregisteredAt,
                 'raw_payload' => [
-                    'uid' => 'UID-NEW-9999',
+                    'uid' => $config['uid_unregistered'],
                     'device_timestamp' => $unregisteredAt->toIso8601String(),
                 ],
                 'response_message' => 'Kartu Tidak Terdaftar',

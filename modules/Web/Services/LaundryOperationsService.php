@@ -29,6 +29,7 @@ use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
 use Modules\Transaction\Services\OrderStageService;
 use Modules\Web\Data\PublicLaundryTrackingResult;
+use Modules\Web\Events\LaundryOrderReady;
 use Modules\Web\Models\LaundryStageTemplate;
 
 /**
@@ -205,7 +206,19 @@ class LaundryOperationsService
             throw new InvalidArgumentException('Laundry stage name is required.');
         }
 
-        return DB::transaction(function () use ($order, $trimmedStageName, $handledByEmployeeId, $rackLocation, $notes): OrderStage {
+        $dispatchedStage = null;
+        $isFinalStage = false;
+
+        /** @var OrderStage $completedStage */
+        $completedStage = DB::transaction(function () use (
+            $order,
+            $trimmedStageName,
+            $handledByEmployeeId,
+            $rackLocation,
+            $notes,
+            &$dispatchedStage,
+            &$isFinalStage,
+        ): OrderStage {
             $lockedOrder = Order::query()
                 ->withoutGlobalScope('company')
                 ->whereKey($order->getKey())
@@ -267,7 +280,9 @@ class LaundryOperationsService
                 rackLocation: $rackLocation,
             );
 
-            $targetOrderStatus = $template?->is_final_stage === true
+            $isFinalStage = $template?->is_final_stage === true;
+
+            $targetOrderStatus = $isFinalStage
                 ? OrderStatus::Served
                 : OrderStatus::Cooking;
 
@@ -275,8 +290,20 @@ class LaundryOperationsService
                 'order_status' => $targetOrderStatus,
             ]);
 
-            return $newStage->refresh();
+            $dispatchedStage = $newStage->refresh();
+
+            return $dispatchedStage;
         });
+
+        if ($isFinalStage && $dispatchedStage instanceof OrderStage) {
+            $freshOrder = $order->fresh(['contact', 'company', 'stages']);
+
+            if ($freshOrder instanceof Order) {
+                LaundryOrderReady::dispatch($freshOrder, $dispatchedStage);
+            }
+        }
+
+        return $completedStage;
     }
 
     /**

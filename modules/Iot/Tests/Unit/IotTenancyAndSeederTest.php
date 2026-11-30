@@ -36,7 +36,7 @@ class IotTenancyAndSeederTest extends TestCase
         $deviceA = $provisioning->registerDevice($companyA, 'ESP32-A1', 'Device A')->device;
         $deviceB = $provisioning->registerDevice($companyB, 'ESP32-B1', 'Device B')->device;
 
-        /** Act by setting active Filament tenant to Company A and creating an attendance log. */
+        /** Act by setting active Filament tenant to Company A and querying IoT devices. */
         Filament::setTenant($companyA, isQuiet: true);
 
         try {
@@ -66,7 +66,7 @@ class IotTenancyAndSeederTest extends TestCase
     }
 
     /**
-     * Ensure DatabaseSeeder runs IotDemoSeeder idempotently, gates iot only on Toko Maju, and skips in production.
+     * Ensure DatabaseSeeder runs IotDemoSeeder idempotently only for PT Sinergi Karya & Nusantara Group.
      */
     public function test_database_seeder_runs_iot_demo_idempotently_and_enforces_module_gating(): void
     {
@@ -74,29 +74,45 @@ class IotTenancyAndSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
         $this->seed(DatabaseSeeder::class);
 
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $nusantaraGroup = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        /** Assert IoT module is active on Toko Maju and inactive on Gym Sehat. */
-        $this->assertTrue($tokoMaju->hasActiveModule('iot'));
+        /** Assert IoT module is active on PT Sinergi Karya & Nusantara Group and inactive on Toko Maju & Gym Sehat. */
+        $this->assertTrue($sinergiKarya->hasActiveModule('iot'));
+        $this->assertTrue($nusantaraGroup->hasActiveModule('iot'));
+        $this->assertFalse($tokoMaju->hasActiveModule('iot'));
         $this->assertFalse($gymSehat->hasActiveModule('iot'));
 
-        /** Assert zero duplicates for seeded device, employee RFID UIDs, and sample logs. */
-        $devices = IotDevice::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->get();
-        $this->assertCount(1, $devices);
-        $device = $devices->firstOrFail();
-        $this->assertSame('ESP32-PUSAT-01', $device->device_code);
-        $this->assertSame(hash('sha256', IotDemoSeeder::DEMO_PLAIN_TOKEN), $device->api_token_hash);
+        $this->assertSame(0, IotDevice::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        $this->assertSame(0, IotDevice::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->count());
 
-        $empOne = Employee::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('employee_code', 'EMP-001')->firstOrFail();
-        $empTwo = Employee::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('employee_code', 'EMP-002')->firstOrFail();
-        $this->assertSame('UID-EMP-001', $empOne->rfid_uid);
-        $this->assertSame('UID-EMP-002', $empTwo->rfid_uid);
+        /** Assert zero duplicates for seeded PT Sinergi Karya device, employee RFID UIDs, and sample logs. */
+        $sinergiDevices = IotDevice::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->get();
+        $this->assertCount(1, $sinergiDevices);
+        $sinergiDevice = $sinergiDevices->firstOrFail();
+        $this->assertSame('ESP32-SINERGI-01', $sinergiDevice->device_code);
+        $this->assertSame(hash('sha256', IotDemoSeeder::DEMO_PLAIN_TOKEN), $sinergiDevice->api_token_hash);
 
-        $logs = IotAttendanceLog::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->get();
-        $this->assertCount(2, $logs);
-        $this->assertSame(1, $logs->where('status', IotLogStatus::Processed)->count());
-        $this->assertSame(1, $logs->where('status', IotLogStatus::UnregisteredUid)->count());
+        $empOne = Employee::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->where('employee_code', 'EMP-001')->firstOrFail();
+        $empTwo = Employee::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->where('employee_code', 'EMP-002')->firstOrFail();
+        $this->assertSame('UID-SINERGI-001', $empOne->rfid_uid);
+        $this->assertSame('UID-SINERGI-002', $empTwo->rfid_uid);
+
+        $sinergiLogs = IotAttendanceLog::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->get();
+        $this->assertCount(2, $sinergiLogs);
+        $this->assertSame(1, $sinergiLogs->where('status', IotLogStatus::Processed)->count());
+        $this->assertSame(1, $sinergiLogs->where('status', IotLogStatus::UnregisteredUid)->count());
+
+        /** Assert Nusantara Group also receives isolated deterministic IoT fixtures. */
+        $nusantaraDevice = IotDevice::query()->withoutGlobalScope('company')->where('company_id', $nusantaraGroup->getKey())->firstOrFail();
+        $this->assertSame('ESP32-NUSANTARA-01', $nusantaraDevice->device_code);
+        $this->assertSame(hash('sha256', IotDemoSeeder::DEMO_NUSANTARA_PLAIN_TOKEN), $nusantaraDevice->api_token_hash);
+        $this->assertSame(
+            'UID-NUSANTARA-001',
+            Employee::query()->withoutGlobalScope('company')->where('company_id', $nusantaraGroup->getKey())->where('employee_code', 'EMP-001')->firstOrFail()->rfid_uid,
+        );
     }
 
     /**

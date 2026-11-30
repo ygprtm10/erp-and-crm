@@ -23,11 +23,12 @@ return new class extends Migration
             $table->decimal('tax_rate', 5, 2)->default('0.00');
             $table->string('timezone', 64)->default('Asia/Jakarta');
             $table->string('logo_path')->nullable();
-            $table->string('payment_gateway_mode', 32)->default('platform_midtrans');
+            $table->string('payment_gateway_mode', 32)->default('manual_only');
             $table->boolean('midtrans_is_production')->default(false);
             $table->string('midtrans_merchant_id')->nullable();
             $table->text('midtrans_server_key')->nullable();
             $table->string('midtrans_client_key')->nullable();
+            $table->json('midtrans_enabled_core_channels')->nullable();
             $table->text('fonnte_token')->nullable();
             $table->string('invoice_prefix', 20)->default('INV-');
             $table->timestamps();

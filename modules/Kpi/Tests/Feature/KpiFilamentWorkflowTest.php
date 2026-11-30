@@ -44,15 +44,15 @@ class KpiFilamentWorkflowTest extends TestCase
      */
     public function test_kpi_period_resource_generates_evaluations_and_transitions_status(): void
     {
-        /** Arrange seeded Toko Maju and a fresh draft KPI period for next month. */
+        /** Arrange seeded PT Sinergi Karya and a fresh draft KPI period for next month. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $nextMonth = now()->addMonth();
 
         $draftPeriod = KpiPeriod::query()->withoutGlobalScope('company')->create([
-            'company_id' => $tokoMaju->getKey(),
+            'company_id' => $sinergiKarya->getKey(),
             'name' => sprintf('Evaluasi KPI %s', $nextMonth->format('F Y')),
             'period_type' => KpiPeriodType::Monthly,
             'start_date' => $nextMonth->copy()->startOfMonth()->toDateString(),
@@ -62,9 +62,9 @@ class KpiFilamentWorkflowTest extends TestCase
             'payroll_period_year' => (int) $nextMonth->year,
         ]);
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Act 1: Activate the draft period via Table Action. */
         Livewire::test(ListKpiPeriods::class)
@@ -99,20 +99,20 @@ class KpiFilamentWorkflowTest extends TestCase
      */
     public function test_kpi_evaluation_sync_item_edit_weight_validation_approve_and_lock_workflow(): void
     {
-        /** Arrange seeded Toko Maju, EMP-001, and a fresh generated draft evaluation for next month. */
+        /** Arrange seeded PT Sinergi Karya, EMP-001, and a fresh generated draft evaluation for next month. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
         $empOne = Employee::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('employee_code', 'EMP-001')
             ->firstOrFail();
 
         $nextMonth = now()->addMonth();
         $period = KpiPeriod::query()->withoutGlobalScope('company')->create([
-            'company_id' => $tokoMaju->getKey(),
+            'company_id' => $sinergiKarya->getKey(),
             'name' => 'Periode Workflow Uji',
             'period_type' => KpiPeriodType::Monthly,
             'start_date' => $nextMonth->copy()->startOfMonth()->toDateString(),
@@ -124,14 +124,14 @@ class KpiFilamentWorkflowTest extends TestCase
 
         $evaluation = KpiEvaluation::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('kpi_period_id', $period->getKey())
             ->where('employee_id', $empOne->getKey())
             ->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Act 1: Edit manual KPI item in RelationManager and verify automatic recalculation. */
         $manualItem = KpiEvaluationItem::query()
@@ -160,11 +160,11 @@ class KpiFilamentWorkflowTest extends TestCase
 
         /** Act 2: Record a paid sales order in the period and run "Sinkronkan Data Otomatis" on ViewKpiEvaluation. */
         $order = new Order([
-            'company_id' => $tokoMaju->getKey(),
+            'company_id' => $sinergiKarya->getKey(),
             'branch_id' => $branch->getKey(),
             'salesperson_employee_id' => $empOne->getKey(),
             'order_number' => 'TRX-KPI-SYNC-01',
-            'channel' => OrderChannel::Pos,
+            'channel' => OrderChannel::Invoice,
             'order_status' => OrderStatus::Completed,
             'payment_status' => PaymentStatus::Paid,
             'subtotal' => '150000.0000',
@@ -208,7 +208,7 @@ class KpiFilamentWorkflowTest extends TestCase
 
         $this->assertSame(KpiEvaluationStatus::Draft, $evaluation->refresh()->status);
 
-        /** Restore weight to 15.00% and raise manual achievement to 120% (actual 108/90) + adjust attendance/punctuality for Grade B/A. */
+        /** Restore weight and adjust weights to reach Grade A (15% bonus). */
         Livewire::test(EvaluationItemsRelationManager::class, [
             'ownerRecord' => $evaluation,
             'pageClass' => ViewKpiEvaluation::class,
@@ -220,14 +220,12 @@ class KpiFilamentWorkflowTest extends TestCase
             ])
             ->assertHasNoActionErrors();
 
-        /** Boost sales order so sales reaches 120% cap (48.00) and raise manual weight/score via sales + attendance check, or set bonus tier D/C. */
         $order->update(['grand_total' => '180000.0000']);
 
         Livewire::test(ViewKpiEvaluation::class, ['record' => $evaluation->getKey()])
             ->callAction('syncMetrics')
             ->assertHasNoActionErrors();
 
-        /** Adjust manual item weight to 30% + attendance weight to 5% + punctuality 25% -> wait, keep 40+25+20+15=100; give EMP-001 100% score via target override on attendance/punctuality? Actually sales 120%*40%=48 + manual 100%*15%=15 => 63.00 (Grade D = 0 bonus). Let's set manual target to 50 so 90/50=120% (18.00) and sales weight 60% -> 40/60. Simpler: let's update order to 300000 and set manual weight 60%, attendance 0%, punctuality 0%, sales 40% -> 48 + 72 = 120% (Grade A)! */
         $attendanceItem = KpiEvaluationItem::query()
             ->where('kpi_evaluation_id', $evaluation->getKey())
             ->where('metric_type_snapshot', KpiMetricType::AttendanceRate->value)
@@ -251,7 +249,6 @@ class KpiFilamentWorkflowTest extends TestCase
             ])
             ->assertHasNoActionErrors();
 
-        /** Now total_weight = 40 + 60 = 100.00%, final_score = 48.00 + 60.00 = 108.00 (Grade A = 15% of base_salary). */
         $evaluation->refresh();
         $this->assertSame('100.00', $evaluation->total_weight);
         $this->assertSame('108.00', $evaluation->final_score);
@@ -273,7 +270,7 @@ class KpiFilamentWorkflowTest extends TestCase
 
         $evaluation->refresh();
         $this->assertSame(KpiEvaluationStatus::Approved, $evaluation->status);
-        $this->assertSame($owner1->getKey(), $evaluation->approved_by);
+        $this->assertSame($officeOwner->getKey(), $evaluation->approved_by);
         $this->assertSame($expectedBonus, $evaluation->bonus_amount);
 
         Livewire::test(ViewKpiEvaluation::class, ['record' => $evaluation->getKey()])
@@ -296,17 +293,17 @@ class KpiFilamentWorkflowTest extends TestCase
      */
     public function test_kpi_scorecard_dashboard_page_displays_metrics_and_filters_by_period(): void
     {
-        /** Arrange seeded Toko Maju and a second KPI period with no evaluations yet. */
+        /** Arrange seeded PT Sinergi Karya and a second KPI period with no evaluations yet. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $seededPeriod = KpiPeriod::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->firstOrFail();
 
         $emptyPeriod = KpiPeriod::query()->withoutGlobalScope('company')->create([
-            'company_id' => $tokoMaju->getKey(),
+            'company_id' => $sinergiKarya->getKey(),
             'name' => 'Periode Kosong Q4',
             'period_type' => KpiPeriodType::Quarterly,
             'start_date' => now()->addMonths(2)->startOfMonth()->toDateString(),
@@ -314,9 +311,9 @@ class KpiFilamentWorkflowTest extends TestCase
             'status' => KpiPeriodStatus::Draft,
         ]);
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Act 1: Render default active period scorecard on KpiScorecardDashboardPage. */
         $component = Livewire::test(KpiScorecardDashboardPage::class)
@@ -338,4 +335,3 @@ class KpiFilamentWorkflowTest extends TestCase
         $this->assertSame('0.00', $component->instance()->scorecardData['average_score']);
     }
 }
-

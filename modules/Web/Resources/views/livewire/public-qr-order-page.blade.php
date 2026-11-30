@@ -52,10 +52,226 @@
                 @endforeach
             </div>
 
-            <div class="mt-3 flex items-center justify-between border-t border-emerald-200 pt-3 text-sm font-bold tabular-nums">
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200 pt-3 text-sm font-bold tabular-nums">
                 <span>Total Pesanan</span>
                 <span>{{ $this->submittedOrder['formatted_grand_total'] }}</span>
             </div>
+
+            @if ($this->submittedOrder['payment_status'] !== 'paid')
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <a
+                        href="{{ $this->submittedOrder['pay_url'] }}"
+                        class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                        Bayar / Upload Bukti Transfer
+                    </a>
+                </div>
+            @endif
+
+            @if ($this->submittedOrder['can_pay_online'] && $this->submittedOrder['payment_status'] !== 'paid')
+                <!-- Dual-mode Midtrans online payment tabs (Snap & Core API QRIS/VA) for table QR guests -->
+                <div class="mt-4 space-y-4 border-t border-emerald-200 pt-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                        @if ($this->onlinePaymentOptions['allows_snap'])
+                            <button
+                                type="button"
+                                wire:click="selectPaymentTab('snap')"
+                                class="rounded-lg border px-3.5 py-2 text-xs font-semibold {{ $this->selectedPaymentTab === 'snap' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' }}"
+                            >
+                                Midtrans Snap
+                            </button>
+                        @endif
+
+                        @if ($this->onlinePaymentOptions['allows_core_api'])
+                            <button
+                                type="button"
+                                wire:click="selectPaymentTab('core_api')"
+                                class="rounded-lg border px-3.5 py-2 text-xs font-semibold {{ $this->selectedPaymentTab === 'core_api' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' }}"
+                            >
+                                QRIS &amp; Virtual Account
+                            </button>
+                        @endif
+                    </div>
+
+                    @if ($this->selectedPaymentTab === 'snap' && $this->onlinePaymentOptions['allows_snap'])
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <button
+                                type="button"
+                                wire:click="payOnlineWithSnap"
+                                class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                            >
+                                Bayar Online Sekarang (Midtrans)
+                            </button>
+                        </div>
+                    @endif
+
+                    @if ($this->selectedPaymentTab === 'core_api' && $this->onlinePaymentOptions['allows_core_api'])
+                        <div class="flex flex-wrap items-center gap-2">
+                            @foreach ($this->onlinePaymentOptions['core_channels'] as $channel)
+                                @if (! $channel['is_va'])
+                                    <button
+                                        type="button"
+                                        wire:click="payOnlineWithQris"
+                                        class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                                    >
+                                        {{ $channel['label'] }}
+                                    </button>
+                                @else
+                                    <button
+                                        type="button"
+                                        wire:click="payOnlineWithVirtualAccount('{{ $channel['value'] }}')"
+                                        class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                                    >
+                                        {{ $channel['label'] }}
+                                    </button>
+                                @endif
+                            @endforeach
+                        </div>
+                    @endif
+
+                    @if ($this->submittedOrder['payment_url'])
+                        <!-- Snap pop-up and fallback redirect card -->
+                        <div
+                            x-data="{
+                                loadingSnap: false,
+                                openSnap() {
+                                    const token = @js($this->submittedOrder['snap_token']);
+                                    const clientKey = @js($this->submittedOrder['snap_client_key']);
+                                    const scriptUrl = @js($this->submittedOrder['snap_js_url']);
+                                    if (! token) return;
+                                    if (window.snap && typeof window.snap.pay === 'function') {
+                                        window.snap.pay(token);
+                                        return;
+                                    }
+                                    if (! scriptUrl || ! clientKey) return;
+                                    this.loadingSnap = true;
+                                    const script = document.createElement('script');
+                                    script.src = scriptUrl;
+                                    script.setAttribute('data-client-key', clientKey);
+                                    script.onload = () => {
+                                        this.loadingSnap = false;
+                                        if (window.snap && typeof window.snap.pay === 'function') {
+                                            window.snap.pay(token);
+                                        }
+                                    };
+                                    script.onerror = () => { this.loadingSnap = false; };
+                                    document.head.appendChild(script);
+                                }
+                            }"
+                            class="flex flex-col gap-3 rounded-lg border border-emerald-300 bg-white p-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                            <p class="text-xs text-slate-700">
+                                Tautan Midtrans siap ({{ $this->submittedOrder['gateway_reference'] }}).
+                            </p>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @if ($this->submittedOrder['snap_token'] && $this->submittedOrder['snap_client_key'])
+                                    <button
+                                        type="button"
+                                        x-on:click="openSnap()"
+                                        class="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                                    >
+                                        <span x-show="! loadingSnap">Bayar via Snap Pop-up</span>
+                                        <span x-show="loadingSnap" x-cloak>Memuat...</span>
+                                    </button>
+                                @endif
+                                <a
+                                    href="{{ $this->submittedOrder['payment_url'] }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                                >
+                                    Buka Halaman Midtrans
+                                </a>
+                                <button
+                                    type="button"
+                                    wire:click="refreshPaymentStatus"
+                                    class="inline-flex items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                    Cek Status
+                                </button>
+                            </div>
+                        </div>
+                    @endif
+
+                    @if ($this->submittedOrder['qris_string'])
+                        <!-- Core API QRIS payment card -->
+                        <div class="space-y-3 rounded-lg border border-emerald-300 bg-white p-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs font-semibold text-slate-800">
+                                    Kode QRIS Midtrans (Berlaku hingga {{ $this->submittedOrder['expires_at_label'] ?? '-' }})
+                                </p>
+                                <button
+                                    type="button"
+                                    wire:click="refreshPaymentStatus"
+                                    class="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                    Cek Status
+                                </button>
+                            </div>
+                            @if ($this->submittedOrder['qris_image_url'])
+                                <div class="flex justify-center py-1">
+                                    <img
+                                        src="{{ $this->submittedOrder['qris_image_url'] }}"
+                                        alt="QRIS {{ $this->submittedOrder['order_number'] }}"
+                                        class="h-44 w-44 rounded-lg border border-slate-200 object-contain"
+                                    />
+                                </div>
+                            @endif
+                            <p class="break-all font-mono text-xs text-slate-600">
+                                {{ $this->submittedOrder['qris_string'] }}
+                            </p>
+                            @if ($this->submittedOrder['qris_image_url'])
+                                <a
+                                    href="{{ $this->submittedOrder['qris_image_url'] }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center text-xs font-semibold text-blue-700 hover:underline"
+                                >
+                                    Buka Gambar QRIS
+                                </a>
+                            @endif
+                        </div>
+                    @endif
+
+                    @if ($this->submittedOrder['va_number'])
+                        <!-- Core API Bank Virtual Account payment card -->
+                        <div
+                            x-data="{ copied: false }"
+                            class="space-y-2 rounded-lg border border-emerald-300 bg-white p-3"
+                        >
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs font-semibold text-slate-800">
+                                    {{ $this->submittedOrder['va_bank'] }} Virtual Account (Berlaku hingga {{ $this->submittedOrder['expires_at_label'] ?? '-' }})
+                                </p>
+                                <button
+                                    type="button"
+                                    wire:click="refreshPaymentStatus"
+                                    class="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                    Cek Status
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-50 px-3 py-2">
+                                <p class="font-mono text-base font-bold tabular-nums text-slate-900">
+                                    {{ $this->submittedOrder['va_number'] }}
+                                </p>
+                                <button
+                                    type="button"
+                                    x-on:click="navigator.clipboard?.writeText(@js($this->submittedOrder['va_number'])); copied = true; setTimeout(() => copied = false, 2000)"
+                                    class="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                    <span x-show="! copied">Salin No. VA</span>
+                                    <span x-show="copied" x-cloak>Tersalin</span>
+                                </button>
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            @elseif ($this->submittedOrder['payment_status'] === 'paid')
+                <p class="mt-3 border-t border-emerald-200 pt-3 text-xs font-semibold text-emerald-800">
+                    Pembayaran meja sudah terkonfirmasi lunas.
+                </p>
+            @endif
         </section>
     @endif
 
@@ -91,10 +307,27 @@
                 <div class="space-y-3">
                     @foreach ($this->menuItems as $menu)
                         <div class="rounded-xl border border-slate-200 bg-white p-4">
-                            <div class="flex items-center justify-between">
-                                <h2 class="text-base font-semibold text-slate-900">{{ $menu['name'] }}</h2>
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex min-w-0 items-center gap-3">
+                                    <!-- Menu item thumbnail or two-letter initials fallback -->
+                                    <div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                                        @if ($menu['image_url'])
+                                            <img
+                                                src="{{ $menu['image_url'] }}"
+                                                alt="{{ $menu['name'] }}"
+                                                class="h-full w-full object-cover"
+                                                loading="lazy"
+                                            />
+                                        @else
+                                            <span class="select-none text-sm font-bold tracking-wider text-slate-600">
+                                                {{ $menu['initials'] }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                    <h2 class="truncate text-base font-semibold text-slate-900">{{ $menu['name'] }}</h2>
+                                </div>
                                 @if ($menu['category_name'])
-                                    <span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                    <span class="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                                         {{ $menu['category_name'] }}
                                     </span>
                                 @endif

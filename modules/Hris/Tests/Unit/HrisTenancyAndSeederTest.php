@@ -100,34 +100,46 @@ class HrisTenancyAndSeederTest extends TestCase
     }
 
     /**
-     * Ensure DatabaseSeeder runs HrisDemoSeeder idempotently, activates hris only on Toko Maju, and skips demo in production.
+     * Ensure DatabaseSeeder runs HrisDemoSeeder idempotently only for HRIS-enabled tenants and skips Toko Maju / Gym Sehat.
      */
-    public function test_database_seeder_runs_hris_demo_idempotently_and_keeps_tax_master_in_production(): void
+    public function test_database_seeder_runs_hris_demo_idempotently_and_preserves_module_boundaries(): void
     {
         /** Act by running full DatabaseSeeder twice in testing environment. */
         $this->seed(DatabaseSeeder::class);
         $this->seed(DatabaseSeeder::class);
 
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        /** Assert hris module entitlement gating between Toko Maju and Gym Sehat. */
-        $this->assertTrue($tokoMaju->hasActiveModule('hris'));
-        $this->assertFalse($gymSehat->hasActiveModule('hris'));
+        /** Assert hris module entitlement gating across demo companies. */
+        foreach (['sinergi-karya', 'bimbel-cerdas', 'prima-service', 'kopi-nusantara', 'gaya-studio', 'nusantara-group'] as $slug) {
+            $company = Company::query()->where('slug', $slug)->firstOrFail();
+            $this->assertTrue($company->hasActiveModule('hris'), "Expected {$slug} to have HRIS active.");
+            $this->assertSame(2, Employee::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+            $this->assertSame(1, PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->where('status', PayrollRunStatus::Draft->value)->count());
+        }
 
-        /** Assert zero duplicate HRIS demo rows. */
-        $this->assertSame(2, Department::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(2, Position::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(1, WorkShift::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(2, Employee::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(2, Attendance::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
-        $this->assertSame(1, LeaveRequest::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('status', LeaveStatus::Pending->value)->count());
-        $this->assertSame(1, PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('status', PayrollRunStatus::Draft->value)->count());
+        foreach ([$tokoMaju, $gymSehat] as $excluded) {
+            $this->assertFalse($excluded->hasActiveModule('hris'));
+            $this->assertSame(0, Department::query()->withoutGlobalScope('company')->where('company_id', $excluded->getKey())->count());
+            $this->assertSame(0, Employee::query()->withoutGlobalScope('company')->where('company_id', $excluded->getKey())->count());
+            $this->assertSame(0, PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $excluded->getKey())->count());
+        }
+
+        /** Assert zero duplicate HRIS demo rows on PT Sinergi Karya and both statutory switch states on payslips. */
+        $this->assertSame(2, Department::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->count());
+        $this->assertSame(2, Position::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->count());
+        $this->assertSame(1, WorkShift::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->count());
+        $this->assertSame(2, Employee::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->count());
+        $this->assertSame(2, Attendance::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->count());
+        $this->assertSame(1, LeaveRequest::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->where('status', LeaveStatus::Pending->value)->count());
+        $this->assertSame(1, PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->where('status', PayrollRunStatus::Draft->value)->count());
 
         $payslips = Payslip::query()
             ->withoutGlobalScope('company')
             ->with('employee')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->get()
             ->keyBy(static fn (Payslip $slip): string => $slip->employee->employee_code);
 

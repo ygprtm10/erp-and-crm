@@ -26,7 +26,6 @@ class SeedDefaultAccountsAction
         $definitions = [
             ['code' => '1101', 'name' => 'Kas', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
             ['code' => '1102', 'name' => 'Bank', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
-            ['code' => '1103', 'name' => 'Saldo Dompet Platform', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
             ['code' => '1104', 'name' => 'Piutang Usaha', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
             ['code' => '1201', 'name' => 'Persediaan Barang', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
             ['code' => '2101', 'name' => 'Utang Usaha', 'type' => AccountType::Liability, 'normal_balance' => NormalBalance::Credit],

@@ -1,1 +1,1 @@
-//
+import './midtrans-snap';

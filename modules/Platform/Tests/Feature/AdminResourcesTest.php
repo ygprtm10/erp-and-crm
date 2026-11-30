@@ -9,8 +9,6 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
-use Modules\Platform\Models\SaasTenantBankAccount;
-use Modules\Platform\Services\WalletLedgerService;
 use Tests\TestCase;
 
 /**
@@ -21,13 +19,12 @@ class AdminResourcesTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure Super Admins can access Company, SaasModule, SaasBundle, and SaasWithdrawal pages.
+     * Ensure Super Admins can access Company, SaasModule, and SaasBundle backoffice pages.
      */
     public function test_super_admin_can_render_platform_admin_resources(): void
     {
-        /** Arrange a Super Admin, tenant, module, bundle, and pending withdrawal. */
+        /** Arrange a Super Admin, tenant, module, and bundle. */
         $superAdmin = User::factory()->superAdmin()->create();
-        $tenantUser = User::factory()->create();
         $company = Company::factory()->create();
         $module = SaasModule::query()->create(['slug' => 'pos', 'name' => 'POS', 'monthly_price' => '99000.0000']);
         $bundle = SaasBundle::query()->create([
@@ -38,18 +35,6 @@ class AdminResourcesTest extends TestCase
             'module_ids' => [$module->getKey()],
             'is_active' => true,
         ]);
-
-        $bankAccount = SaasTenantBankAccount::query()->create([
-            'company_id' => $company->getKey(),
-            'bank_code' => '014',
-            'bank_name' => 'BCA',
-            'account_number' => '1234567890',
-            'account_holder_name' => 'Owner',
-        ]);
-
-        $walletService = app(WalletLedgerService::class);
-        $walletService->creditSale($company, '300000.0000', 'trx_payments', 1);
-        $withdrawal = $walletService->requestWithdrawal($company, $bankAccount, $tenantUser, '100000.0000');
 
         /** Act and assert Super Admin receives 200 OK across all Platform backoffice resource pages. */
         $this->actingAs($superAdmin)
@@ -75,14 +60,6 @@ class AdminResourcesTest extends TestCase
         $this->actingAs($superAdmin)
             ->get('/backoffice/saas-bundles/'.$bundle->getKey().'/edit')
             ->assertOk();
-
-        $this->actingAs($superAdmin)
-            ->get('/backoffice/saas-withdrawals')
-            ->assertOk();
-
-        $this->actingAs($superAdmin)
-            ->get('/backoffice/saas-withdrawals/'.$withdrawal->getKey())
-            ->assertOk();
     }
 
     /**
@@ -97,6 +74,5 @@ class AdminResourcesTest extends TestCase
         $this->actingAs($regularUser)->get('/backoffice/companies')->assertForbidden();
         $this->actingAs($regularUser)->get('/backoffice/saas-modules')->assertForbidden();
         $this->actingAs($regularUser)->get('/backoffice/saas-bundles')->assertForbidden();
-        $this->actingAs($regularUser)->get('/backoffice/saas-withdrawals')->assertForbidden();
     }
 }

@@ -100,7 +100,7 @@ class InventoryStockActionsTest extends TestCase
 
         $this->assertSame('40.00', $mainStock->refresh()->quantity);
         $this->assertSame('15.00', $secondStock->quantity);
-        $this->assertSame(5, StockMovement::query()->where('company_id', $tokoMaju->getKey())->count());
+        $this->assertSame(7, StockMovement::query()->where('company_id', $tokoMaju->getKey())->count());
         $this->assertSame(2, StockMovement::query()->where('type', StockMovementType::Transfer)->count());
 
         /** Act 4: Verify StockMovementsRelationManager on ViewInventoryStock shows audit rows and blocks edits. */
@@ -110,7 +110,10 @@ class InventoryStockActionsTest extends TestCase
         ]);
 
         $auditManager->assertCanSeeTableRecords(
-            StockMovement::query()->where('branch_id', $mainBranch->getKey())->get(),
+            StockMovement::query()
+                ->where('branch_id', $mainBranch->getKey())
+                ->where('product_variant_id', $variant->getKey())
+                ->get(),
         );
     }
 
@@ -160,6 +163,6 @@ class InventoryStockActionsTest extends TestCase
             ->assertHasFormErrors(['destination_branch_id']);
 
         $this->assertSame('50.00', $mainStock->refresh()->quantity);
-        $this->assertSame(1, StockMovement::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(5, StockMovement::query()->withoutGlobalScope('company')->count());
     }
 }

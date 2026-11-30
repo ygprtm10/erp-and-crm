@@ -40,6 +40,10 @@ return [
         'merchant_id' => env('MIDTRANS_MERCHANT_ID'),
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'client_key' => env('MIDTRANS_CLIENT_KEY'),
+        'snap_sandbox_url' => env('MIDTRANS_SNAP_SANDBOX_URL', 'https://app.sandbox.midtrans.com/snap/v1'),
+        'snap_production_url' => env('MIDTRANS_SNAP_PRODUCTION_URL', 'https://app.midtrans.com/snap/v1'),
+        'core_sandbox_url' => env('MIDTRANS_CORE_SANDBOX_URL', 'https://api.sandbox.midtrans.com/v2'),
+        'core_production_url' => env('MIDTRANS_CORE_PRODUCTION_URL', 'https://api.midtrans.com/v2'),
     ],
 
 ];

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Transaction\Providers;
 
 use App\Support\BaseModuleServiceProvider;
+use Modules\Transaction\Services\MidtransPaymentGeneratorService;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
 use Modules\Transaction\Services\OrderStageService;
@@ -31,6 +32,7 @@ class TransactionServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(PosShiftService::class);
         $this->app->singleton(OrderCreationService::class);
         $this->app->singleton(OrderPaymentService::class);
+        $this->app->singleton(MidtransPaymentGeneratorService::class);
         $this->app->singleton(OrderStageService::class);
     }
 }

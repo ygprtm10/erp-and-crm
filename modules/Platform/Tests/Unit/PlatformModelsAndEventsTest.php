@@ -9,31 +9,32 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Enums\GatewayOwner;
+use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Enums\PaymentGatewayMode;
 use Modules\Platform\Enums\SubscriptionStatus;
 use Modules\Platform\Events\CompanyRegistered;
+use Modules\Platform\Models\CompanyBankAccount;
 use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Models\SaasPaymentLog;
 use Modules\Platform\Models\SaasSubscription;
-use Modules\Platform\Models\SaasTenantWallet;
 use Modules\Platform\Models\SysTaxProgressiveBracket;
 use Modules\Platform\Models\SysTaxPtkp;
 use Modules\Platform\Models\SysTaxTerBracket;
 use Tests\TestCase;
 
 /**
- * Unit tests verifying Platform models, encrypted settings, tax masters, and CompanyRegistered defaults.
+ * Unit tests verifying Platform models, encrypted settings, manual payment methods, tax masters, and CompanyRegistered defaults.
  */
 class PlatformModelsAndEventsTest extends TestCase
 {
     use RefreshDatabase;
 
     /**
-     * Ensure CompanyRegistered provisions a zero-balance wallet and default platform_midtrans settings idempotently.
+     * Ensure CompanyRegistered provisions default manual_only settings idempotently without any escrow wallet.
      */
-    public function test_company_registered_listener_provisions_wallet_and_default_settings(): void
+    public function test_company_registered_listener_provisions_default_manual_only_settings_idempotently(): void
     {
         /** Arrange a newly created company. */
         $company = Company::factory()->create();
@@ -42,15 +43,50 @@ class PlatformModelsAndEventsTest extends TestCase
         CompanyRegistered::dispatch($company);
         CompanyRegistered::dispatch($company);
 
-        /** Assert exactly one wallet and one settings row exist with expected defaults. */
-        $wallet = SaasTenantWallet::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
+        /** Assert exactly one settings row exists with manual_only defaults. */
+        $this->assertSame(1, CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
         $settings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
 
-        $this->assertSame('0.0000', $wallet->available_balance);
-        $this->assertSame('0.0000', $wallet->pending_balance);
-        $this->assertSame(PaymentGatewayMode::PlatformMidtrans, $settings->payment_gateway_mode);
+        $this->assertSame(PaymentGatewayMode::ManualOnly, $settings->payment_gateway_mode);
         $this->assertFalse($settings->midtrans_is_production);
+        $this->assertSame(CompanySetting::DEFAULT_TENANT_CHANNELS, $settings->resolvedEnabledCoreChannels());
         $this->assertSame('IDR', $settings->currency);
+    }
+
+    /**
+     * Ensure CompanyBankAccount supports both bank_transfer and qris_static receiving methods.
+     */
+    public function test_company_bank_account_persists_bank_transfer_and_qris_static_methods(): void
+    {
+        $company = Company::factory()->create();
+
+        $bank = CompanyBankAccount::query()->create([
+            'company_id' => $company->getKey(),
+            'type' => ManualPaymentMethodType::BankTransfer,
+            'label' => 'BCA Operasional',
+            'bank_name' => 'BCA',
+            'account_number' => '1234567890',
+            'account_holder' => 'Toko Maju',
+            'is_active' => true,
+            'is_primary' => true,
+        ]);
+
+        $qris = CompanyBankAccount::query()->create([
+            'company_id' => $company->getKey(),
+            'type' => ManualPaymentMethodType::QrisStatic,
+            'label' => 'QRIS Kasir Utama',
+            'account_holder' => 'Toko Maju',
+            'qris_image_path' => 'tenant-qris/qris.png',
+            'qris_nmid' => 'ID102000123456',
+            'is_active' => true,
+            'is_primary' => false,
+        ]);
+
+        $this->assertSame(ManualPaymentMethodType::BankTransfer, $bank->type);
+        $this->assertTrue($bank->is_active);
+        $this->assertTrue($bank->is_primary);
+        $this->assertSame(ManualPaymentMethodType::QrisStatic, $qris->type);
+        $this->assertSame('ID102000123456', $qris->qris_nmid);
     }
 
     /**

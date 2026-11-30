@@ -10,8 +10,6 @@ use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
-use Modules\Iot\Enums\IotLogStatus;
-use Modules\Iot\Enums\IotScanType;
 use Modules\Iot\Filament\IotPlugin;
 use Modules\Iot\Filament\Pages\IotMonitorPage;
 use Modules\Iot\Filament\Resources\IotAttendanceLogResource;
@@ -20,9 +18,6 @@ use Modules\Iot\Filament\Resources\IotDeviceResource;
 use Modules\Iot\Filament\Resources\IotDeviceResource\Pages\ListIotDevices;
 use Modules\Iot\Models\IotAttendanceLog;
 use Modules\Iot\Models\IotDevice;
-use Modules\Iot\Services\DeviceProvisioningService;
-use Modules\Platform\Actions\ActivateCompanyModulesAction;
-use Modules\Platform\Models\SaasModule;
 use Tests\TestCase;
 
 /**
@@ -33,36 +28,38 @@ class IotModuleGatingAndIsolationTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure Toko Maju accesses all IoT resources and monitor page while Gym Sehat receives 403 Forbidden.
+     * Ensure PT Sinergi Karya accesses all IoT resources while Toko Maju and Gym Sehat receive 403 Forbidden.
      */
-    public function test_requires_module_grants_toko_maju_and_forbids_gym_sehat_across_all_iot_routes(): void
+    public function test_requires_module_grants_sinergi_karya_and_forbids_toko_maju_and_gym_sehat(): void
     {
-        /** Arrange seeded Toko Maju (iot active) and Gym Sehat (iot inactive). */
+        /** Arrange seeded PT Sinergi Karya (iot active) and Toko Maju / Gym Sehat (iot inactive). */
         $this->seed(DatabaseSeeder::class);
 
         $appPanel = Filament::getPanel('app');
         $this->assertTrue($appPanel->hasPlugin('iot'));
         $this->assertSame('iot', IotPlugin::make()->getId());
 
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        /** Act & Assert 1: Toko Maju owner can access all IoT resources and the monitor guide page. */
-        $this->actingAs($owner1);
+        /** Act & Assert 1: PT Sinergi Karya owner accesses all IoT resources and the monitor guide page. */
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel($appPanel);
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         $this->assertTrue(IotDeviceResource::canAccess());
         $this->assertTrue(IotAttendanceLogResource::canAccess());
         $this->assertTrue(IotMonitorPage::canAccess());
 
-        $this->get(IotDeviceResource::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
-        $this->get(IotDeviceResource::getUrl('create', ['tenant' => $tokoMaju]))->assertOk();
-        $this->get(IotAttendanceLogResource::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
+        $this->get(IotDeviceResource::getUrl('index', ['tenant' => $sinergiKarya]))->assertOk();
+        $this->get(IotDeviceResource::getUrl('create', ['tenant' => $sinergiKarya]))->assertOk();
+        $this->get(IotAttendanceLogResource::getUrl('index', ['tenant' => $sinergiKarya]))->assertOk();
 
-        $this->get(IotMonitorPage::getUrl(['tenant' => $tokoMaju]))
+        $this->get(IotMonitorPage::getUrl(['tenant' => $sinergiKarya]))
             ->assertOk()
             ->assertSee('Panduan Endpoint API ESP32')
             ->assertSee('/api/v1/iot/heartbeat')
@@ -70,84 +67,77 @@ class IotModuleGatingAndIsolationTest extends TestCase
 
         $this->flushSession();
 
-        /** Act & Assert 2: Gym Sehat owner receives 403 Forbidden on every IoT route. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Act & Assert 2: Toko Maju and Gym Sehat owners receive 403 Forbidden on every IoT route. */
+        foreach ([[$owner1, $tokoMaju], [$owner2, $gymSehat]] as [$deniedUser, $deniedCompany]) {
+            $this->actingAs($deniedUser);
+            Filament::setTenant($deniedCompany, isQuiet: true);
 
-        $this->assertFalse(IotDeviceResource::canAccess());
-        $this->assertFalse(IotAttendanceLogResource::canAccess());
-        $this->assertFalse(IotMonitorPage::canAccess());
+            $this->assertFalse(IotDeviceResource::canAccess());
+            $this->assertFalse(IotAttendanceLogResource::canAccess());
+            $this->assertFalse(IotMonitorPage::canAccess());
 
-        $this->get(IotDeviceResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
-        $this->get(IotAttendanceLogResource::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
-        $this->get(IotMonitorPage::getUrl(['tenant' => $gymSehat]))->assertForbidden();
+            $this->get(IotDeviceResource::getUrl('index', ['tenant' => $deniedCompany]))->assertForbidden();
+            $this->get(IotAttendanceLogResource::getUrl('index', ['tenant' => $deniedCompany]))->assertForbidden();
+            $this->get(IotMonitorPage::getUrl(['tenant' => $deniedCompany]))->assertForbidden();
+
+            $this->flushSession();
+        }
     }
 
     /**
-     * Ensure IoT devices and tap logs remain strictly isolated across tenants when both have iot active.
+     * Ensure IoT devices and tap logs remain strictly isolated across active IoT tenants.
      */
-    public function test_iot_resources_enforce_cross_tenant_isolation_when_both_tenants_have_iot_active(): void
+    public function test_iot_resources_enforce_cross_tenant_isolation_between_active_iot_tenants(): void
     {
-        /** Arrange seeded Toko Maju and activate iot on Gym Sehat with its own device and tap log. */
+        /** Arrange seeded PT Sinergi Karya and Nusantara Group (both have iot active with seeded devices/logs). */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $enterpriseOwner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $nusantaraGroup = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
 
-        $iotModule = SaasModule::query()->where('slug', 'iot')->firstOrFail();
-        app(ActivateCompanyModulesAction::class)->execute($gymSehat, [$iotModule->getKey()]);
-
-        $gymDevice = app(DeviceProvisioningService::class)->registerDevice(
-            company: $gymSehat,
-            deviceCode: 'ESP32-GYM-01',
-            name: 'Gym Front Gate',
-        )->device;
-
-        $gymLog = IotAttendanceLog::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'iot_device_id' => $gymDevice->getKey(),
-            'scanned_uid' => 'UID-GYM-ONLY',
-            'scan_type' => IotScanType::Unknown,
-            'status' => IotLogStatus::UnregisteredUid,
-            'processed_at' => now(),
-        ]);
-
-        $tokoDevice = IotDevice::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+        $sinergiDevice = IotDevice::query()->withoutGlobalScope('company')
+            ->where('company_id', $sinergiKarya->getKey())
             ->firstOrFail();
-        $tokoLog = IotAttendanceLog::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+        $sinergiLog = IotAttendanceLog::query()->withoutGlobalScope('company')
+            ->where('company_id', $sinergiKarya->getKey())
             ->firstOrFail();
 
-        /** Assert Toko Maju sees only Toko Maju devices/logs and gets 404 for Gym Sehat device edit URL. */
-        $this->actingAs($owner1);
+        $nusantaraDevice = IotDevice::query()->withoutGlobalScope('company')
+            ->where('company_id', $nusantaraGroup->getKey())
+            ->firstOrFail();
+        $nusantaraLog = IotAttendanceLog::query()->withoutGlobalScope('company')
+            ->where('company_id', $nusantaraGroup->getKey())
+            ->firstOrFail();
+
+        /** Assert PT Sinergi Karya sees only its own devices/logs and gets 404 for Nusantara device edit URL. */
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         Livewire::test(ListIotDevices::class)
-            ->assertCanSeeTableRecords([$tokoDevice])
-            ->assertCanNotSeeTableRecords([$gymDevice]);
+            ->assertCanSeeTableRecords([$sinergiDevice])
+            ->assertCanNotSeeTableRecords([$nusantaraDevice]);
 
         Livewire::test(ListIotAttendanceLogs::class)
-            ->assertCanSeeTableRecords([$tokoLog])
-            ->assertCanNotSeeTableRecords([$gymLog]);
+            ->assertCanSeeTableRecords([$sinergiLog])
+            ->assertCanNotSeeTableRecords([$nusantaraLog]);
 
-        $this->get('/app/'.$tokoMaju->slug.'/iot-devices/'.$gymDevice->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$sinergiKarya->slug.'/iot-devices/'.$nusantaraDevice->getKey().'/edit')->assertNotFound();
 
         $this->flushSession();
 
-        /** Assert Gym Sehat sees only Gym Sehat devices and logs. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Assert Nusantara Group sees only Nusantara Group devices and logs. */
+        $this->actingAs($enterpriseOwner);
+        Filament::setTenant($nusantaraGroup, isQuiet: true);
 
         Livewire::test(ListIotDevices::class)
-            ->assertCanSeeTableRecords([$gymDevice])
-            ->assertCanNotSeeTableRecords([$tokoDevice]);
+            ->assertCanSeeTableRecords([$nusantaraDevice])
+            ->assertCanNotSeeTableRecords([$sinergiDevice]);
 
         Livewire::test(ListIotAttendanceLogs::class)
-            ->assertCanSeeTableRecords([$gymLog])
-            ->assertCanNotSeeTableRecords([$tokoLog]);
+            ->assertCanSeeTableRecords([$nusantaraLog])
+            ->assertCanNotSeeTableRecords([$sinergiLog]);
     }
 }

@@ -10,13 +10,6 @@ use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
-use Modules\Hris\Enums\EmploymentStatus;
-use Modules\Hris\Enums\PtkpStatus;
-use Modules\Hris\Models\Employee;
-use Modules\Kpi\Enums\KpiBonusType;
-use Modules\Kpi\Enums\KpiMetricType;
-use Modules\Kpi\Enums\KpiPeriodStatus;
-use Modules\Kpi\Enums\KpiPeriodType;
 use Modules\Kpi\Filament\KpiPlugin;
 use Modules\Kpi\Filament\Pages\KpiScorecardDashboardPage;
 use Modules\Kpi\Filament\Resources\KpiBonusTierResource;
@@ -31,9 +24,6 @@ use Modules\Kpi\Models\KpiBonusTier;
 use Modules\Kpi\Models\KpiEvaluation;
 use Modules\Kpi\Models\KpiIndicator;
 use Modules\Kpi\Models\KpiPeriod;
-use Modules\Kpi\Services\KpiEvaluationService;
-use Modules\Platform\Actions\ActivateCompanyModulesAction;
-use Modules\Platform\Models\SaasModule;
 use Tests\TestCase;
 
 /**
@@ -44,19 +34,21 @@ class KpiModuleGatingAndIsolationTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure Toko Maju accesses all KPI resources and dashboard while Gym Sehat receives 403 Forbidden.
+     * Ensure PT Sinergi Karya accesses all KPI resources while Toko Maju and Gym Sehat receive 403 Forbidden.
      */
-    public function test_requires_module_grants_toko_maju_and_forbids_gym_sehat_across_all_kpi_routes(): void
+    public function test_requires_module_grants_sinergi_karya_and_forbids_toko_maju_and_gym_sehat(): void
     {
-        /** Arrange seeded Toko Maju (kpi active) and Gym Sehat (kpi inactive). */
+        /** Arrange seeded PT Sinergi Karya (kpi active) and Toko Maju / Gym Sehat (kpi inactive). */
         $this->seed(DatabaseSeeder::class);
 
         $appPanel = Filament::getPanel('app');
         $this->assertTrue($appPanel->hasPlugin('kpi'));
         $this->assertSame('kpi', KpiPlugin::make()->getId());
 
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
@@ -67,144 +59,105 @@ class KpiModuleGatingAndIsolationTest extends TestCase
             KpiEvaluationResource::class,
         ];
 
-        /** Act & Assert 1: Toko Maju owner accesses every KPI resource and KpiScorecardDashboardPage. */
-        $this->actingAs($owner1);
+        /** Act & Assert 1: PT Sinergi Karya owner accesses every KPI resource and KpiScorecardDashboardPage. */
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel($appPanel);
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         foreach ($resourceClasses as $resourceClass) {
             $this->assertTrue($resourceClass::canAccess());
-            $this->get($resourceClass::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
+            $this->get($resourceClass::getUrl('index', ['tenant' => $sinergiKarya]))->assertOk();
         }
 
-        $seededEvaluation = KpiEvaluation::query()->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $this->get(KpiEvaluationResource::getUrl('view', ['tenant' => $tokoMaju, 'record' => $seededEvaluation]))->assertOk();
+        $seededEvaluation = KpiEvaluation::query()->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $this->get(KpiEvaluationResource::getUrl('view', ['tenant' => $sinergiKarya, 'record' => $seededEvaluation]))->assertOk();
 
         $this->assertTrue(KpiScorecardDashboardPage::canAccess());
-        $this->get(KpiScorecardDashboardPage::getUrl(['tenant' => $tokoMaju]))->assertOk();
+        $this->get(KpiScorecardDashboardPage::getUrl(['tenant' => $sinergiKarya]))->assertOk();
 
         $this->flushSession();
 
-        /** Act & Assert 2: Gym Sehat owner receives 403 Forbidden across all KPI routes. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Act & Assert 2: Toko Maju and Gym Sehat owners receive 403 Forbidden across all KPI routes. */
+        foreach ([[$owner1, $tokoMaju], [$owner2, $gymSehat]] as [$deniedUser, $deniedCompany]) {
+            $this->actingAs($deniedUser);
+            Filament::setTenant($deniedCompany, isQuiet: true);
 
-        foreach ($resourceClasses as $resourceClass) {
-            $this->assertFalse($resourceClass::canAccess());
-            $this->get($resourceClass::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
+            foreach ($resourceClasses as $resourceClass) {
+                $this->assertFalse($resourceClass::canAccess());
+                $this->get($resourceClass::getUrl('index', ['tenant' => $deniedCompany]))->assertForbidden();
+            }
+
+            $this->assertFalse(KpiScorecardDashboardPage::canAccess());
+            $this->get(KpiScorecardDashboardPage::getUrl(['tenant' => $deniedCompany]))->assertForbidden();
+
+            $this->flushSession();
         }
-
-        $this->assertFalse(KpiScorecardDashboardPage::canAccess());
-        $this->get(KpiScorecardDashboardPage::getUrl(['tenant' => $gymSehat]))->assertForbidden();
     }
 
     /**
      * Ensure KPI indicators, bonus tiers, periods, and evaluations stay strictly isolated per tenant.
      */
-    public function test_kpi_resources_enforce_cross_tenant_isolation_when_both_tenants_have_kpi_active(): void
+    public function test_kpi_resources_enforce_cross_tenant_isolation_between_active_kpi_tenants(): void
     {
-        /** Arrange seeded Toko Maju and activate kpi on Gym Sehat with its own KPI dataset. */
+        /** Arrange seeded PT Sinergi Karya and Gaya Studio (both with active KPI and independent datasets). */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $salonOwner = User::query()->where('email', 'salon@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $gayaStudio = Company::query()->where('slug', 'gaya-studio')->firstOrFail();
 
-        $kpiModule = SaasModule::query()->where('slug', 'kpi')->firstOrFail();
-        app(ActivateCompanyModulesAction::class)->execute($gymSehat, [$kpiModule->getKey()]);
+        $sinergiIndicator = KpiIndicator::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $sinergiBonusTier = KpiBonusTier::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $sinergiPeriod = KpiPeriod::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $sinergiEvaluation = KpiEvaluation::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
 
-        $gymEmployee = Employee::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'employee_code' => 'GYM-KPI-01',
-            'full_name' => 'Trainer Gym KPI',
-            'ptkp_status' => PtkpStatus::Tk0,
-            'base_salary' => '6000000.0000',
-            'employment_status' => EmploymentStatus::Active,
-            'join_date' => now()->toDateString(),
-        ]);
+        $salonIndicator = KpiIndicator::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
+        $salonBonusTier = KpiBonusTier::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
+        $salonPeriod = KpiPeriod::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
+        $salonEvaluation = KpiEvaluation::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
 
-        $gymBonusTier = KpiBonusTier::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'min_score' => '90.00',
-            'max_score' => '120.00',
-            'grade' => 'S',
-            'bonus_type' => KpiBonusType::FixedAmount,
-            'bonus_value' => '1000000.0000',
-            'is_active' => true,
-        ]);
-
-        $gymIndicator = KpiIndicator::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'code' => 'GYM-IND-01',
-            'name' => 'Kepuasan Member Gym',
-            'metric_type' => KpiMetricType::ManualPercentage,
-            'unit' => '%',
-            'default_weight' => '100.00',
-            'default_target' => '90.0000',
-            'is_active' => true,
-        ]);
-
-        $gymPeriod = KpiPeriod::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'name' => 'Periode Gym Sehat',
-            'period_type' => KpiPeriodType::Monthly,
-            'start_date' => now()->startOfMonth()->toDateString(),
-            'end_date' => now()->endOfMonth()->toDateString(),
-            'status' => KpiPeriodStatus::Active,
-        ]);
-
-        $gymEvaluation = app(KpiEvaluationService::class)->generatePeriodEvaluations($gymPeriod)->firstOrFail();
-
-        $tokoIndicator = KpiIndicator::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoBonusTier = KpiBonusTier::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoPeriod = KpiPeriod::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoEvaluation = KpiEvaluation::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-
-        /** Assert Toko Maju sees only Toko Maju records and gets 404 for Gym Sehat URLs. */
-        $this->actingAs($owner1);
+        /** Assert PT Sinergi Karya sees only its own records and gets 404 for Gaya Studio URLs. */
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         Livewire::test(ListKpiIndicators::class)
-            ->assertCanSeeTableRecords([$tokoIndicator])
-            ->assertCanNotSeeTableRecords([$gymIndicator]);
+            ->assertCanSeeTableRecords([$sinergiIndicator])
+            ->assertCanNotSeeTableRecords([$salonIndicator]);
 
         Livewire::test(ListKpiBonusTiers::class)
-            ->assertCanSeeTableRecords([$tokoBonusTier])
-            ->assertCanNotSeeTableRecords([$gymBonusTier]);
+            ->assertCanSeeTableRecords([$sinergiBonusTier])
+            ->assertCanNotSeeTableRecords([$salonBonusTier]);
 
         Livewire::test(ListKpiPeriods::class)
-            ->assertCanSeeTableRecords([$tokoPeriod])
-            ->assertCanNotSeeTableRecords([$gymPeriod]);
+            ->assertCanSeeTableRecords([$sinergiPeriod])
+            ->assertCanNotSeeTableRecords([$salonPeriod]);
 
         Livewire::test(ListKpiEvaluations::class)
-            ->assertCanSeeTableRecords([$tokoEvaluation])
-            ->assertCanNotSeeTableRecords([$gymEvaluation]);
+            ->assertCanSeeTableRecords([$sinergiEvaluation])
+            ->assertCanNotSeeTableRecords([$salonEvaluation]);
 
-        $this->get('/app/'.$tokoMaju->slug.'/kpi-indicators/'.$gymIndicator->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/kpi-periods/'.$gymPeriod->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/kpi-evaluations/'.$gymEvaluation->getKey())->assertNotFound();
+        $this->get('/app/'.$sinergiKarya->slug.'/kpi-indicators/'.$salonIndicator->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$sinergiKarya->slug.'/kpi-periods/'.$salonPeriod->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$sinergiKarya->slug.'/kpi-evaluations/'.$salonEvaluation->getKey())->assertNotFound();
 
         $this->flushSession();
 
-        /** Assert Gym Sehat sees only Gym Sehat records. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Assert Gaya Studio sees only Gaya Studio records. */
+        $this->actingAs($salonOwner);
+        Filament::setTenant($gayaStudio, isQuiet: true);
 
         Livewire::test(ListKpiIndicators::class)
-            ->assertCanSeeTableRecords([$gymIndicator])
-            ->assertCanNotSeeTableRecords([$tokoIndicator]);
+            ->assertCanSeeTableRecords([$salonIndicator])
+            ->assertCanNotSeeTableRecords([$sinergiIndicator]);
 
         Livewire::test(ListKpiPeriods::class)
-            ->assertCanSeeTableRecords([$gymPeriod])
-            ->assertCanNotSeeTableRecords([$tokoPeriod]);
+            ->assertCanSeeTableRecords([$salonPeriod])
+            ->assertCanNotSeeTableRecords([$sinergiPeriod]);
 
         Livewire::test(ListKpiEvaluations::class)
-            ->assertCanSeeTableRecords([$gymEvaluation])
-            ->assertCanNotSeeTableRecords([$tokoEvaluation]);
-
-        $this->assertSame($gymEmployee->getKey(), $gymEvaluation->employee_id);
+            ->assertCanSeeTableRecords([$salonEvaluation])
+            ->assertCanNotSeeTableRecords([$sinergiEvaluation]);
     }
 }
-

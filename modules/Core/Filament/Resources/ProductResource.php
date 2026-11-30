@@ -21,6 +21,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Modules\Accounting\Enums\AccountType;
@@ -53,6 +54,11 @@ class ProductResource extends Resource
      * The navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Master Data';
+
+    /**
+     * Sort order inside the Master Data navigation group.
+     */
+    protected static ?int $navigationSort = 3;
 
     /**
      * Define the create/edit form schema for Product records.
@@ -94,8 +100,14 @@ class ProductResource extends Resource
                             ->label('Show on Public Web')
                             ->default(false),
                         FileUpload::make('image_path')
+                            ->label('Product Image')
                             ->image()
+                            ->disk('public')
                             ->directory('products')
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                            ->maxSize(2048)
+                            ->imagePreviewHeight('150')
+                            ->helperText('Opsional. Jika dikosongkan, sistem akan menampilkan 2 huruf inisial nama produk.')
                             ->nullable()
                             ->columnSpanFull(),
                     ]),
@@ -147,6 +159,9 @@ class ProductResource extends Resource
     {
         return $table
             ->columns([
+                ViewColumn::make('image_path')
+                    ->label('Foto')
+                    ->view('core::filament.tables.columns.product-thumbnail'),
                 TextColumn::make('name')
                     ->searchable()
                     ->sortable(),

@@ -54,7 +54,7 @@ class LaundryStageTemplateResource extends Resource
     /**
      * Sort order inside the Operasional Laundry navigation group.
      */
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
 
     /**
      * Return the required module slug controlling access to this resource.

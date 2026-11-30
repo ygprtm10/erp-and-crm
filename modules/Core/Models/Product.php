@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Facades\Storage;
 use Modules\Core\Enums\ProductType;
 
 /**
@@ -98,5 +99,47 @@ class Product extends Model
             'product_id',
             'product_variant_id',
         );
+    }
+
+    /**
+     * Extract two uppercase initials from the product name after stripping non-alphanumeric symbols.
+     */
+    public function getInitials(): string
+    {
+        $sanitized = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', (string) ($this->name ?? '')) ?? '';
+        $trimmed = trim($sanitized);
+
+        if ($trimmed === '') {
+            return 'PR';
+        }
+
+        $words = preg_split('/\s+/u', $trimmed, -1, PREG_SPLIT_NO_EMPTY);
+
+        if ($words === false || $words === []) {
+            return 'PR';
+        }
+
+        if (count($words) >= 2) {
+            $firstChar = mb_substr($words[0], 0, 1);
+            $secondChar = mb_substr($words[1], 0, 1);
+
+            return mb_strtoupper($firstChar.$secondChar);
+        }
+
+        return mb_strtoupper(mb_substr($words[0], 0, 2));
+    }
+
+    /**
+     * Resolve the public storage URL for the optional product image, or null when unset.
+     */
+    public function getImageUrl(): ?string
+    {
+        $path = trim((string) ($this->image_path ?? ''));
+
+        if ($path === '') {
+            return null;
+        }
+
+        return Storage::disk('public')->url($path);
     }
 }

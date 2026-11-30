@@ -35,9 +35,11 @@ use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentMethod;
 use Modules\Transaction\Enums\PaymentStatus;
+use Modules\Transaction\Enums\PaymentTransactionStatus;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\OrderItem;
 use Modules\Transaction\Models\OrderStage;
+use Modules\Transaction\Models\Payment;
 use Modules\Web\Filament\Support\WebLabels;
 use Modules\Web\Models\LaundryStageTemplate;
 use Modules\Web\Services\LaundryOperationsService;
@@ -88,7 +90,7 @@ class LaundryOperationsPage extends Page
     /**
      * Sort order inside the Operasional Laundry navigation group.
      */
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     /**
      * The page title displayed in the header.
@@ -111,10 +113,15 @@ class LaundryOperationsPage extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('createLaundryOrder')
-                ->label('Terima Cucian Baru')
-                ->icon(Heroicon::OutlinedPlusCircle)
+            Action::make('openIntakePage')
+                ->label('Terima Cucian')
+                ->icon(Heroicon::OutlinedInboxArrowDown)
                 ->color('primary')
+                ->url(static fn (): string => LaundryIntakePage::getUrl()),
+            Action::make('createLaundryOrder')
+                ->label('Input Cepat (Modal)')
+                ->icon(Heroicon::OutlinedPlusCircle)
+                ->color('gray')
                 ->modalHeading('Terima Cucian Baru')
                 ->modalDescription('Catat order laundry kiloan atau satuan beserta estimasi selesai.')
                 ->schema([
@@ -305,7 +312,9 @@ class LaundryOperationsPage extends Page
                     return "Nota {$order->order_number} sudah lunas dan siap diserahkan ke pelanggan.";
                 }
 
-                return "Nota {$order->order_number} memiliki tagihan ".WebLabels::formatRupiah((string) $order->grand_total).' yang perlu dilunasi saat pengambilan.';
+                $remainingBalance = $this->resolveOrderRemainingBalance($order);
+
+                return "Nota {$order->order_number} memiliki sisa tagihan ".WebLabels::formatRupiah($remainingBalance).' yang perlu dilunasi saat pengambilan.';
             })
             ->schema([
                 Toggle::make('collect_remaining_payment')
@@ -402,7 +411,12 @@ class LaundryOperationsPage extends Page
             ->withoutGlobalScope('company')
             ->where('company_id', $companyId)
             ->where('channel', OrderChannel::Laundry->value)
-            ->whereIn('order_status', [OrderStatus::Pending->value, OrderStatus::Cooking->value, OrderStatus::Served->value])
+            ->whereIn('order_status', [
+                OrderStatus::Pending->value,
+                OrderStatus::Processing->value,
+                OrderStatus::Cooking->value,
+                OrderStatus::Served->value,
+            ])
             ->count();
 
         $readyOrders = Order::query()
@@ -469,6 +483,8 @@ class LaundryOperationsPage extends Page
      *     rack_location: string,
      *     estimated_ready: string,
      *     formatted_total: string,
+     *     formatted_remaining_balance: string,
+     *     has_remaining_balance: bool,
      *     order_status_label: string,
      *     order_status_color: string,
      *     payment_status_label: string,
@@ -496,6 +512,7 @@ class LaundryOperationsPage extends Page
             }, static function (Builder $query): void {
                 $query->whereIn('order_status', [
                     OrderStatus::Pending->value,
+                    OrderStatus::Processing->value,
                     OrderStatus::Cooking->value,
                     OrderStatus::Served->value,
                 ]);
@@ -511,6 +528,7 @@ class LaundryOperationsPage extends Page
             ->with([
                 'contact' => static fn ($query) => $query->withoutGlobalScope('company'),
                 'items' => static fn ($query) => $query->withoutGlobalScope('company'),
+                'payments' => static fn ($query) => $query->withoutGlobalScope('company'),
                 'stages' => static fn ($query) => $query->withoutGlobalScope('company')->orderBy('id'),
             ])
             ->orderByDesc('id')
@@ -531,6 +549,8 @@ class LaundryOperationsPage extends Page
                 ->map(static fn (OrderItem $item): string => $item->qty.' '.$item->unit_snapshot.' '.$item->item_name_snapshot)
                 ->all();
 
+            $remainingBalance = $this->resolveOrderRemainingBalance($order);
+
             $formatted[] = [
                 'id' => (int) $order->getKey(),
                 'order_number' => $order->order_number,
@@ -540,6 +560,8 @@ class LaundryOperationsPage extends Page
                 'rack_location' => $order->rack_location ?: '-',
                 'estimated_ready' => $order->estimated_ready_at?->format('d M Y H:i') ?? '-',
                 'formatted_total' => WebLabels::formatRupiah((string) $order->grand_total),
+                'formatted_remaining_balance' => WebLabels::formatRupiah($remainingBalance),
+                'has_remaining_balance' => bccomp($remainingBalance, '0.0000', 4) > 0,
                 'order_status_label' => WebLabels::orderStatusLabel($order->order_status),
                 'order_status_color' => WebLabels::orderStatusColor($order->order_status),
                 'payment_status_label' => WebLabels::paymentStatusLabel($order->payment_status),
@@ -788,6 +810,29 @@ class LaundryOperationsPage extends Page
             ->value('id');
 
         return $accountId !== null ? (int) $accountId : null;
+    }
+
+    /**
+     * Compute the remaining unpaid balance on a laundry order using bcmath precision.
+     */
+    private function resolveOrderRemainingBalance(Order $order): string
+    {
+        $paidTotal = '0.0000';
+
+        $payments = $order->relationLoaded('payments')
+            ? $order->payments
+            : $order->payments()->withoutGlobalScope('company')->get();
+
+        /** @var Payment $payment */
+        foreach ($payments as $payment) {
+            if ($payment->status === PaymentTransactionStatus::Paid) {
+                $paidTotal = bcadd($paidTotal, bcadd((string) $payment->amount, '0', 4), 4);
+            }
+        }
+
+        $remaining = bcsub(bcadd((string) $order->grand_total, '0', 4), $paidTotal, 4);
+
+        return bccomp($remaining, '0.0000', 4) > 0 ? $remaining : '0.0000';
     }
 }
 

@@ -6,11 +6,12 @@ namespace Modules\Platform\Actions;
 
 use App\Models\Company;
 use InvalidArgumentException;
+use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
 use Modules\Platform\Models\CompanySetting;
 
 /**
- * Validates and persists per-column tenant settings including encrypted gateway credentials.
+ * Validates and persists per-column tenant settings including encrypted BYOG gateway credentials.
  */
 class UpdateCompanySettingsAction
 {
@@ -21,7 +22,7 @@ class UpdateCompanySettingsAction
      */
     public function execute(Company $company, array $attributes): CompanySetting
     {
-        $rawMode = $attributes['payment_gateway_mode'] ?? PaymentGatewayMode::PlatformMidtrans;
+        $rawMode = $attributes['payment_gateway_mode'] ?? PaymentGatewayMode::ManualOnly;
         $mode = $rawMode instanceof PaymentGatewayMode
             ? $rawMode
             : PaymentGatewayMode::from((string) $rawMode);
@@ -48,6 +49,8 @@ class UpdateCompanySettingsAction
             'midtrans_merchant_id' => $merchantId !== '' ? $merchantId : null,
             'midtrans_server_key' => $serverKey !== '' ? $serverKey : null,
             'midtrans_client_key' => $clientKey !== '' ? $clientKey : null,
+            'midtrans_enabled_core_channels' => $this->normalizeChannels($attributes['midtrans_enabled_core_channels'] ?? null),
+            'midtrans_expiry_minutes' => $this->normalizeExpiryMinutes($attributes['midtrans_expiry_minutes'] ?? null),
         ];
 
         /** Persist optional HRIS payroll defaults only when provided to preserve existing flags. */
@@ -73,5 +76,54 @@ class UpdateCompanySettingsAction
                 ['company_id' => $company->getKey()],
                 $payload,
             );
+    }
+
+    /**
+     * Normalize optional tenant Core API channel list to valid MidtransCoreChannel enum values.
+     *
+     * @return list<string>|null
+     */
+    private function normalizeChannels(mixed $channels): ?array
+    {
+        if ($channels === null) {
+            return null;
+        }
+
+        if (! is_array($channels)) {
+            return [];
+        }
+
+        $allowed = MidtransCoreChannel::values();
+        $normalized = [];
+
+        foreach ($channels as $channel) {
+            $value = $channel instanceof MidtransCoreChannel ? $channel->value : trim((string) $channel);
+
+            if (! in_array($value, $allowed, true)) {
+                throw new InvalidArgumentException("Unsupported Midtrans Core API channel [{$value}].");
+            }
+
+            $normalized[] = $value;
+        }
+
+        return array_values(array_unique($normalized));
+    }
+
+    /**
+     * Validate and normalize tenant Midtrans Snap expiry minutes within 5..1440.
+     */
+    private function normalizeExpiryMinutes(mixed $raw): int
+    {
+        if ($raw === null || $raw === '') {
+            return CompanySetting::DEFAULT_MIDTRANS_EXPIRY_MINUTES;
+        }
+
+        $minutes = filter_var($raw, FILTER_VALIDATE_INT);
+
+        if ($minutes === false || $minutes < 5 || $minutes > 1440) {
+            throw new InvalidArgumentException('Midtrans expiry minutes must be an integer between 5 and 1440.');
+        }
+
+        return $minutes;
     }
 }

@@ -14,27 +14,48 @@ use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\JournalPostingService;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Product;
+use Modules\Platform\Models\CompanyBankAccount;
 
 /**
- * Idempotently seeds default COA, product account links, opening journal, and sample expense for Toko Maju.
+ * Idempotently seeds default COA, product account links, opening capital journal, and sample expense for all accounting-enabled companies.
  */
 class AccountingDemoSeeder extends Seeder
 {
     /**
-     * Run the database seeds.
+     * Run the database seeds strictly in local and testing environments.
      */
     public function run(): void
     {
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->first();
-
-        if (! $tokoMaju instanceof Company) {
+        if (! app()->environment(['local', 'testing'])) {
             return;
         }
 
-        $companyId = $tokoMaju->getKey();
-        $accounts = app(SeedDefaultAccountsAction::class)
-            ->execute($tokoMaju)
-            ->keyBy('code');
+        $seedAccountsAction = app(SeedDefaultAccountsAction::class);
+        $journalPostingService = app(JournalPostingService::class);
+        $expenseService = app(ExpenseService::class);
+
+        $companies = Company::query()->orderBy('id')->get();
+
+        foreach ($companies as $company) {
+            if (! $company->hasActiveModule('accounting')) {
+                continue;
+            }
+
+            $this->seedCompanyAccounting($company, $seedAccountsAction, $journalPostingService, $expenseService);
+        }
+    }
+
+    /**
+     * Provision standard COA, product accounting links, opening equity journal, and one paid utility expense for one tenant.
+     */
+    private function seedCompanyAccounting(
+        Company $company,
+        SeedDefaultAccountsAction $seedAccountsAction,
+        JournalPostingService $journalPostingService,
+        ExpenseService $expenseService,
+    ): void {
+        $companyId = (int) $company->getKey();
+        $accounts = $seedAccountsAction->execute($company)->keyBy('code');
 
         /** @var Account $cashAccount */
         $cashAccount = $accounts->get('1101');
@@ -51,7 +72,7 @@ class AccountingDemoSeeder extends Seeder
         /** @var Account $operationalExpenseAccount */
         $operationalExpenseAccount = $accounts->get('6102');
 
-        /** Link Toko Maju products to standard Revenue, COGS, and Inventory accounts. */
+        /** Map all catalog products for this company to standard Revenue, COGS, and Inventory accounts. */
         Product::query()
             ->withoutGlobalScope('company')
             ->where('company_id', $companyId)
@@ -61,10 +82,20 @@ class AccountingDemoSeeder extends Seeder
                 'inventory_account_id' => $inventoryAccount->getKey(),
             ]);
 
+        /** Map unlinked manual payment receiving methods to the tenant's Bank (1102) ledger account. */
+        CompanyBankAccount::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $companyId)
+            ->whereNull('accounting_account_id')
+            ->update([
+                'accounting_account_id' => $bankAccount->getKey(),
+            ]);
+
         $mainBranch = Branch::query()
             ->withoutGlobalScope('company')
             ->where('company_id', $companyId)
-            ->where('is_main', true)
+            ->orderByDesc('is_main')
+            ->orderBy('id')
             ->first();
 
         /** Create and post opening equity journal once for idempotency. */
@@ -75,10 +106,10 @@ class AccountingDemoSeeder extends Seeder
             ->exists();
 
         if (! $openingJournalExists) {
-            app(JournalPostingService::class)->createAndPostJournal(
-                company: $tokoMaju,
+            $journalPostingService->createAndPostJournal(
+                company: $company,
                 journalDate: now()->startOfMonth()->toDateString(),
-                description: 'Opening capital deposit for Toko Maju',
+                description: "Opening capital deposit for {$company->name}",
                 items: [
                     [
                         'account_id' => $bankAccount->getKey(),
@@ -106,14 +137,13 @@ class AccountingDemoSeeder extends Seeder
             ->exists();
 
         if (! $seedExpenseExists) {
-            $expenseService = app(ExpenseService::class);
             $expense = $expenseService->recordExpense(
-                company: $tokoMaju,
+                company: $company,
                 expenseAccount: $operationalExpenseAccount,
                 amount: '500000.0000',
                 expenseDate: now()->toDateString(),
                 branch: $mainBranch,
-                notes: 'Monthly store electricity and internet utility',
+                notes: "Monthly operational utility for {$company->name}",
                 expenseNumber: 'EXP-SEED-001',
             );
 

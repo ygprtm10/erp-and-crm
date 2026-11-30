@@ -82,14 +82,14 @@ Dokumen ini adalah **Single Source of Truth** untuk seluruh pengembangan aplikas
    *(DILARANG menulis `@php $total = $subtotal - $discount; @endphp` di dalam file `.blade.php`.)*
 
 7. **Disiplin Batas Modul (*Strict Module Boundaries*):**
-   * Modul A DILARANG melakukan *write/mutate* langsung ke tabel milik Modul B (contoh: modul `Transaction` tidak boleh langsung memanggil `Journal::create()` atau mengubah `saas_tenant_wallets` secara langsung).
+   * Modul A DILARANG melakukan *write/mutate* langsung ke tabel milik Modul B (contoh: modul `Transaction` tidak boleh langsung memanggil `Journal::create()` atau memutasi tabel `acc_*` secara langsung).
    * Komunikasi lintas modul WAJIB menggunakan **Laravel Events & Listeners** atau memanggil **Action/Contract** resmi milik modul tujuan.
 
-8. **Integritas Data, Finansial & Dompet (*Escrow Safety*):**
+8. **Integritas Data, Finansial & Kepatuhan *Zero Fund Holding*:**
+   * **DILARANG KERAS menyimpan, menampung, atau membangun fitur dompet (*wallet*), *escrow*, *platform fee* pemotongan dana penjualan, maupun *withdraw* atas dana transaksi pelanggan tenant.** Pemilik SaaS tidak boleh bertindak sebagai penampung dana transaksi pelanggan agar bebas dari risiko regulasi Penyelenggara Jasa Pembayaran (PJP).
    * Seluruh nilai uang WAJIB menggunakan `DECIMAL(19, 4)` (dilarang `FLOAT`/`DOUBLE`).
    * Seluruh kuantitas barang, berat laundry, dan kuota membership WAJIB menggunakan `DECIMAL(10, 2)` atau `DECIMAL(12, 2)`.
-   * Operasi penulisan transaksi, stok, jurnal, dan mutasi saldo dompet WAJIB dibungkus `DB::transaction()`.
-   * Perubahan saldo pada `saas_tenant_wallets` WAJIB menggunakan *pessimistic locking* (`->lockForUpdate()`) dan WAJIB selalu disertai 1 baris *append-only* di `saas_wallet_transactions` agar anti *race-condition* dan dapat diaudit.
+   * Operasi penulisan transaksi, stok, jurnal, dan verifikasi pembayaran manual WAJIB dibungkus `DB::transaction()` dan menggunakan *pessimistic locking* (`->lockForUpdate()`) pada baris order/pembayaran terkait untuk mencegah *race-condition* dan persetujuan ganda.
    * Seluruh tabel pengaturan (`company_settings`, `hr_payroll_settings`, `web_settings`) WAJIB memakai struktur **per-column** (bukan *key-value*), dengan enkripsi (`encrypted` cast) untuk kunci API pihak ketiga (`midtrans_server_key`, `fonnte_token`).
    * Seluruh model operasional WAJIB menggunakan trait `BelongsToCompany` untuk isolasi *tenant* otomatis.
 
@@ -124,58 +124,31 @@ Dokumen ini adalah **Single Source of Truth** untuk seluruh pengembangan aplikas
     * **Standar UI Halaman Non-Panel (POS, QR Order, Web Perusahaan):**
       * Tetap terapkan prinsip anti-*AI slop*: tata letak fungsional, kontras keterbacaan tinggi, warna netral + 1 warna aksen utama dari pengaturan tenant (`web_settings.primary_color`), komponen Blade berbasis PHP Class yang modular, tanpa dekorasi klise.
 
-    **Contoh Benar — Filament 5 Custom Page Blade (`modules/Platform/Resources/views/filament/tenant/pages/wallet-overview.blade.php`):**
+    **Contoh Benar — Filament 5 Custom Page Blade (`modules/Platform/Resources/views/filament/tenant/pages/company-settings.blade.php`):**
 
     ```blade
-    <!-- Tenant wallet overview custom page built strictly with native Filament 5 Blade components -->
+    <!-- Tenant company settings page built strictly with native Filament 5 Blade components -->
     <x-filament-panels::page>
-        <!-- Wallet balance summary section using Filament native section and grid utilities -->
-        <x-filament::section
-            heading="Ringkasan Dompet Platform"
-            description="Saldo dana dari transaksi pelanggan yang menggunakan Midtrans Platform."
-        >
-            <!-- Balance metrics grid with pre-formatted values from the Filament Page PHP class -->
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <!-- Available balance metric block -->
-                <x-filament::fieldset label="Saldo Tersedia">
-                    <p class="text-2xl font-semibold tracking-tight text-gray-950 dark:text-white">
-                        {{ $this->formattedAvailableBalance }}
-                    </p>
-                </x-filament::fieldset>
+        <!-- Form container delegating configuration updates to UpdateCompanySettingsAction -->
+        <form wire:submit="save">
+            <!-- Rendered Filament form schema -->
+            {{ $this->form }}
 
-                <!-- Pending withdrawal balance metric block -->
-                <x-filament::fieldset label="Dalam Proses Penarikan">
-                    <p class="text-2xl font-semibold tracking-tight text-gray-950 dark:text-white">
-                        {{ $this->formattedPendingBalance }}
-                    </p>
-                </x-filament::fieldset>
-
-                <!-- Active payment gateway mode indicator -->
-                <x-filament::fieldset label="Mode Payment Gateway">
-                    <x-filament::badge :color="$this->gatewayStatusColor">
-                        {{ $this->gatewayStatusLabel }}
-                    </x-filament::badge>
-                </x-filament::fieldset>
-            </div>
-
-            <!-- Action trigger row aligned to the section footer -->
+            <!-- Submit button row aligned cleanly at the bottom right -->
             <div class="mt-6 flex items-center justify-end gap-3">
                 <x-filament::button
-                    wire:click="mountAction('requestWithdrawal')"
-                    icon="heroicon-m-banknotes"
+                    type="submit"
+                    icon="heroicon-m-check"
                     color="primary"
                 >
-                    Ajukan Penarikan Saldo
+                    Save Settings
                 </x-filament::button>
             </div>
-        </x-filament::section>
-
-        <!-- Native Filament table rendering wallet ledger history -->
-        {{ $this->table }}
+        </form>
     </x-filament-panels::page>
     ```
 
-## 2. Ringkasan Tech Stack, Model Bisnis & Dual-Mode Payment Gateway
+## 2. Ringkasan Tech Stack, Model Bisnis & Arsitektur Pembayaran *Zero Fund Holding*
 
 ### Tech Stack
 
@@ -183,53 +156,48 @@ Dokumen ini adalah **Single Source of Truth** untuk seluruh pengembangan aplikas
 * **Frontend Publik / POS / QR Order:** Class-based Blade Components, Tailwind CSS, Alpine.js, Laravel Reverb (WebSocket untuk Layar Dapur / KDS).
 * **Database & Cache:** MySQL 8+ (1 Database Multi-Tenancy berbasis `company_id`), Redis (Queue & Cache di VPS).
 * **Testing:** PHPUnit / Pest via CLI (`php artisan test`) — **tanpa browser testing**.
-* **Integrasi:** Midtrans (Snap & Core API — Dual-Mode Platform & Tenant), Fonnte WhatsApp API, Hardware IoT ESP32 (REST API + Offline Buffer Sync).
+* **Integrasi:** Midtrans (Snap & Core API — Eksklusif Platform untuk Billing SaaS `SUB-...`, serta BYOG `own_midtrans` milik Tenant), Fonnte WhatsApp API, Hardware IoT ESP32 (REST API + Offline Buffer Sync).
 
 ### Arsitektur Multi-Panel Filament 5
 
-1. **Super Admin Panel (`/backoffice`):** Tanpa tenancy. Khusus pemilik SaaS untuk kelola Tenant (`companies`), Paket (`saas_bundles`), Modul (`saas_modules`), Log Webhook Midtrans Platform, **Manajemen Saldo & Persetujuan Withdraw Tenant (`saas_withdrawals`)**, Tarif Pajak Nasional (`sys_tax_*`), Template COA Default, dan fitur *Impersonate*.
-2. **Tenant Panel (`/app/{company:slug}`):** Multi-Tenancy aktif (`Company` sebagai Tenant Model). Menu *sidebar* muncul/hilang secara dinamis sesuai modul aktif milik *tenant* di tabel `company_modules`, dilengkapi menu **Pengaturan Payment Gateway** serta **Dompet Saldo & Request Withdraw**.
+1. **Super Admin Panel (`/backoffice`):** Tanpa tenancy. Khusus pemilik SaaS untuk kelola Tenant (`companies`), Paket (`saas_bundles`), Modul (`saas_modules`), Pengaturan Midtrans Platform untuk langganan SaaS (`platform_payment_settings`), Log Webhook Midtrans Platform (`saas_payment_logs`), Tarif Pajak Nasional (`sys_tax_*`), Template COA Default, dan fitur *Impersonate*.
+2. **Tenant Panel (`/app/{company:slug}`):** Multi-Tenancy aktif (`Company` sebagai Tenant Model). Menu *sidebar* muncul/hilang secara dinamis sesuai modul aktif milik *tenant* di tabel `company_modules`, dilengkapi menu **Pengaturan Pembayaran (BYOG Midtrans)** serta **Metode Pembayaran Manual (Rekening Bank & QRIS Statis)**.
 
 ### Model Bisnis: Hybrid (Bundle Industri + Add-on Modul)
 
 * Di halaman depan (*landing page*), user memilih paket siap pakai (`saas_bundles`, misal: *Paket Kasir*, *Paket Pembukuan*, *Paket Laundry*, *Paket Gym*, *All-in-One*).
 * Di dalam sistem, hak akses dikontrol per modul melalui `company_modules` (`status`, `expires_at`, `limits`). User dapat menambah/memperpanjang modul secara satuan (*add-on*) via Midtrans milik Platform tanpa sistem hitung prorata harian yang rumit.
 
-### Arsitektur Dual-Mode Payment Gateway (Midtrans) & Sistem Withdraw
+### Arsitektur Pembayaran *Zero Fund Holding* (Platform SaaS Billing vs BYOG & Manual Tenant)
 
-1. **Langganan SaaS (`saas_subscriptions`):**
-   * SELALU menggunakan akun **Midtrans milik Platform** (`config('services.midtrans.*')`).
-   * Format `order_number` WAJIB memakai prefix khusus **`SUB-`** agar *webhook* Platform mudah membedakannya dari transaksi milik pelanggan UMKM.
+1. **Midtrans Platform — Eksklusif untuk Langganan SaaS (`saas_subscriptions`, prefix `SUB-`):**
+   * Akun **Midtrans milik Pemilik SaaS** (`platform_payment_settings` / `LocalPlatformMidtransSeeder` di `/backoffice`) HANYA digunakan untuk menerima pembayaran langganan SaaS (*bundle* & *add-on* modul) dengan prefix `order_number` wajib **`SUB-`** dan webhook `/api/v1/platform/webhooks/midtrans`.
+   * **DILARANG KERAS** memakai kredensial Midtrans Platform (`server_key`/`client_key` pemilik SaaS) untuk memproses transaksi pelanggan tenant (`trx_orders` / `trx_payments`), maupun menyimpan/menampung dana penjualan tenant (tidak ada fitur dompet, *escrow*, *platform fee* pemotongan dana, ataupun *withdraw*).
 
-2. **Transaksi Pelanggan UMKM (`trx_orders` — POS, QR Order, Invoice, Web, Membership):**
-   * Diselesaikan melalui satu service terpusat (`PaymentGatewayResolver`) berdasarkan `company_settings.payment_gateway_mode`:
-     * **Mode A — `own_midtrans` (Midtrans Milik User):** Sistem memakai `midtrans_server_key` & `midtrans_client_key` milik tenant tersebut. *Webhook* diarahkan ke `/api/webhooks/midtrans/tenant/{company:slug}` dan diverifikasi dengan *server key* milik tenant. Dana langsung cair ke akun Midtrans tenant (`trx_payments.gateway_owner = 'tenant'`), **tidak masuk ke saldo dompet Platform**.
-     * **Mode B — `platform_midtrans` (Midtrans Milik Platform / Default untuk UMKM baru):** Sistem memakai Midtrans milik Platform dengan prefix order **`TRX-`**. *Webhook* masuk ke `/api/webhooks/midtrans/platform` (`trx_payments.gateway_owner = 'platform'`). Saat status *settlement/capture*, dana bersih (`amount - gateway_fee_amount - platform_fee_amount`) otomatis dikreditkan ke `saas_tenant_wallets.available_balance` dan dicatat di `saas_wallet_transactions`.
-
-3. **Alur Request Withdraw (Khusus Mode `platform_midtrans`):**
-   * **Pengajuan (Tenant):** UMKM mendaftarkan rekening bank di `saas_tenant_bank_accounts`, lalu mengajukan penarikan saldo di `saas_withdrawals`. Sistem mengunci baris dompet (`lockForUpdate()`), memvalidasi saldo cukup, memindahkan nominal dari `available_balance` ke `pending_balance` (*hold*), dan menyimpan *snapshot* data rekening di `bank_snapshot`.
-   * **Persetujuan & Pencairan (Super Admin):** Admin memverifikasi mutasi, melakukan transfer bank, mengunggah bukti transfer (`transfer_proof_path`), lalu mengubah status menjadi `completed`. Sistem mengurangi `pending_balance`, menambah `total_withdrawn`, menulis baris `debit_withdraw` di `saas_wallet_transactions`, dan memicu event `WithdrawalCompleted` agar jurnal Akuntansi UMKM otomatis mencatat perpindahan dana dari **Saldo Platform** ke **Bank UMKM**.
-   * **Penolakan (Super Admin):** Jika status diubah menjadi `rejected` (wajib isi `rejection_reason`), sistem mengembalikan dana dari `pending_balance` ke `available_balance`.
+2. **Transaksi Pelanggan Tenant (`trx_orders` / `trx_payments` — POS, QR Order, Invoice, Web, Membership, Laundry):**
+   * Dana pembayaran pelanggan 100% langsung masuk ke rekening/akun milik tenant sendiri melalui **2 cara resmi**:
+     * **Mode A — `own_midtrans` (BYOG / Midtrans Milik Tenant Sendiri):** Tenant mendaftarkan kredensial Midtrans miliknya sendiri (`midtrans_server_key`, `midtrans_client_key`, `midtrans_merchant_id`, `midtrans_display_mode`, `midtrans_default_mode`, `midtrans_enabled_core_channels`) di `company_settings`. `PaymentGatewayResolver` HANYA me-resolve kredensial milik tenant tersebut (tanpa *fallback* ke *server key* Platform). Webhook diarahkan ke `/api/webhooks/midtrans/tenant/{company:slug}` dan diverifikasi SHA-512 memakai `midtrans_server_key` milik tenant.
+     * **Mode B — `manual` (`manual_only` / Transfer Bank & QRIS Statis Milik Tenant):** Jika tenant belum punya akun Midtrans atau memilih transfer langsung, tenant mendaftarkan Rekening Bank (`bank_transfer`) dan/atau QRIS Statis (`qris_static`) pada `company_bank_accounts`. Pelanggan mengunggah bukti pembayaran (`status = waiting_verification`), lalu tenant melakukan konfirmasi (**Setujui** -> `paid` & picu `OrderPaid`; atau **Tolak** -> `rejected` dengan alasan agar pelanggan dapat mengunggah ulang bukti).
 
 ## 3. Rekomendasi Modul Fundamental & Roadmap Pengerjaan
 
-Jangan membangun seluruh 60 tabel dan semua modul sekaligus. Bangun sistem secara bertahap dalam **3 Gelombang**.
+Jangan membangun seluruh tabel dan semua modul sekaligus. Bangun sistem secara bertahap dalam **3 Gelombang**.
 
 ### Gelombang 1 — Fundamental Sistem / MVP Inti (WAJIB DIBANGUN PERTAMA)
 
-Empat modul ini adalah tulang punggung aplikasi. Begitu selesai, produk sudah bisa dipakai dan dijual ke UMKM dagang, jasa, maupun laundry—termasuk fitur langsung terima pembayaran QRIS tanpa harus punya akun Midtrans sendiri.
+Empat modul ini adalah tulang punggung aplikasi. Begitu selesai, produk sudah bisa dipakai dan dijual ke UMKM dagang, jasa, maupun laundry—dengan kepatuhan penuh *Zero Fund Holding*.
 
-1. **`Platform` (SaaS Core, Billing & Tenant Wallet/Withdraw):**
-   * Multi-tenancy (`companies`, `company_settings`, `company_user`), Super Admin Panel, sistem *feature flag* (`saas_modules`, `saas_bundles`, `company_modules`), *checkout* langganan Midtrans Platform (`saas_subscriptions`, `saas_payment_logs`), **Dompet Tenant & Persetujuan Withdraw** (`saas_tenant_wallets`, `saas_wallet_transactions`, `saas_tenant_bank_accounts`, `saas_withdrawals`), dan *Impersonate*.
+1. **`Platform` (SaaS Core, Billing & Tenant Payment Settings):**
+   * Multi-tenancy (`companies`, `company_settings`, `company_user`), Super Admin Panel, sistem *feature flag* (`saas_modules`, `saas_bundles`, `company_modules`), *checkout* langganan Midtrans Platform (`saas_subscriptions`, `saas_payment_logs`), metode pembayaran manual tenant (`company_bank_accounts`), dan *Impersonate*.
 
 2. **`Core` (Master Data, CRM & Inventori Dasar):**
    * Cabang (`core_branches`), Kontak terpadu (`crm_contacts` sebagai Customer/Vendor/Member + `crm_interactions`), Katalog Produk & Varian (`core_products`, `core_product_variants`, diskon, voucher), serta Stok per cabang (`inv_stocks`, `inv_stock_movements`).
 
-3. **`Transaction` (Mesin Transaksi Terpadu & Dual-Mode Midtrans):**
-   * Satu pintu untuk Invoice B2B, Kasir sederhana, *Tracking* tahapan jasa/laundry (`trx_orders`, `trx_order_items`, `trx_order_stages`, `trx_order_vouchers`, `trx_payments`, `trx_order_logs`), serta `PaymentGatewayResolver` (routing `platform_midtrans` vs `own_midtrans`).
+3. **`Transaction` (Mesin Transaksi Terpadu, BYOG Midtrans & Verifikasi Bukti Bayar Manual):**
+   * Satu pintu untuk Invoice B2B, Kasir POS, *Tracking* tahapan jasa/laundry (`trx_orders`, `trx_order_items`, `trx_order_stages`, `trx_order_vouchers`, `trx_payments`, `trx_order_logs`), generator & webhook **BYOG `own_midtrans`**, serta alur pengajuan dan verifikasi bukti pembayaran manual (`submitManualPaymentProof`, `approveManualPayment`, `rejectManualPayment`).
 
 4. **`Accounting` (Akuntansi Double-Entry):**
-   * Seeder COA standar per jenis usaha (termasuk akun sistem **Saldo / Piutang Platform** dan **Beban Biaya Payment Gateway**), Jurnal Umum otomatis dari event transaksi/biaya/withdraw (`acc_journals`, `acc_journal_items`), Biaya Operasional (`acc_expenses`), serta Laporan Laba Rugi, Neraca, dan Buku Besar.
+   * Seeder COA standar per jenis usaha (Kas `1101`, Bank `1102`, Piutang `1104`, Persediaan `1201`, Pendapatan `4101`, HPP `5101`, Beban Operasional/Fee `6102`), Jurnal Umum otomatis dari event transaksi/biaya/payroll (`acc_journals`, `acc_journal_items`) yang langsung mendebit akun kas/bank tujuan tenant (`payment.account_id` atau fallback `1101`/`1102`), Biaya Operasional (`acc_expenses`), serta Laporan Laba Rugi, Neraca, dan Arus Kas.
 
 ### Gelombang 2 — Ekspansi Kanal Penjualan & Retensi
 
@@ -275,26 +243,26 @@ erp-crm-saas/
 │       └── BaseModuleServiceProvider.php     # Parent ServiceProvider untuk semua modul
 │
 ├── modules/                                  # <-- SELURUH MODUL BISNIS DI SINI (Namespace: Modules\)
-│   ├── Platform/                             # [Gelombang 1] Billing SaaS, Wallet, Withdraw, SysTax
-│   │   ├── Actions/                          # CreditTenantWallet.php, RequestWithdrawal.php, ApproveWithdrawal.php
+│   ├── Platform/                             # [Gelombang 1] Billing SaaS, Settings, Manual Payment Methods, SysTax
+│   │   ├── Actions/                          # ActivateCompanyModulesAction.php, UpdateCompanySettingsAction.php
 │   │   ├── Database/
 │   │   │   ├── Migrations/
 │   │   │   └── Seeders/
-│   │   ├── Events/                           # CompanyRegistered.php, WithdrawalCompleted.php
+│   │   ├── Events/                           # CompanyRegistered.php
 │   │   ├── Filament/
-│   │   │   ├── Admin/                        # Resource khusus Super Admin (Tenants, Withdrawals, Logs)
-│   │   │   │   ├── Resources/
-│   │   │   │   └── Widgets/
-│   │   │   └── Tenant/                       # Billing, Toko Modul, Pengaturan Midtrans, Dompet & Withdraw
+│   │   │   ├── Admin/                        # Resource khusus Super Admin (Tenants, Modules, Bundles, Midtrans Platform)
+│   │   │   │   ├── Pages/
+│   │   │   │   └── Resources/
+│   │   │   └── Tenant/                       # Billing SaaS, Toko Modul, Pengaturan BYOG Midtrans, Rekening & QRIS Manual
 │   │   │       ├── Pages/
 │   │   │       └── Resources/
-│   │   ├── Listeners/                        # CreditWalletOnPlatformOrderPaid.php
+│   │   ├── Listeners/                        # InitializeTenantPlatformDefaults.php
 │   │   ├── Models/
 │   │   ├── Providers/
 │   │   │   └── PlatformServiceProvider.php
 │   │   ├── Resources/views/                  # Custom Page Blade (wajib komponen Filament 5, zero PHP, <!-- -->)
 │   │   ├── Routes/
-│   │   │   └── api.php                       # Webhook Midtrans Platform (/api/webhooks/midtrans/platform)
+│   │   │   └── api.php                       # Webhook Midtrans Platform khusus langganan SaaS (/api/v1/platform/webhooks/midtrans)
 │   │   └── Tests/                            # WAJIB ada Unit & Feature test untuk modul ini
 │   │       ├── Unit/
 │   │       └── Feature/
@@ -314,8 +282,8 @@ erp-crm-saas/
 │   │       ├── Unit/
 │   │       └── Feature/
 │   │
-│   ├── Transaction/                          # [Gelombang 1] Unified Orders, Invoice, Payments, Stages
-│   │   ├── Actions/                          # CreateOrderPayment.php, HandleMidtransCallback.php
+│   ├── Transaction/                          # [Gelombang 1] Unified Orders, Invoice, Payments, Manual Proof, BYOG
+│   │   ├── Actions/
 │   │   ├── Database/
 │   │   │   └── Migrations/
 │   │   ├── Events/                           # OrderPaid.php, OrderStageCompleted.php
@@ -325,16 +293,15 @@ erp-crm-saas/
 │   │   ├── Models/
 │   │   ├── Providers/
 │   │   │   └── TransactionServiceProvider.php
-│   │   ├── Services/
-│   │   │   └── PaymentGatewayResolver.php    # Memilih Midtrans Platform vs Midtrans Tenant
+│   │   ├── Services/                         # OrderPaymentService.php, MidtransPaymentGeneratorService.php
 │   │   ├── Routes/
-│   │   │   └── api.php                       # Webhook Midtrans Tenant (/api/webhooks/midtrans/tenant/{company:slug})
+│   │   │   └── api.php                       # Webhook Midtrans BYOG Tenant (/api/webhooks/midtrans/tenant/{company:slug})
 │   │   └── Tests/
 │   │       ├── Unit/
 │   │       └── Feature/
 │   │
 │   ├── Accounting/                           # [Gelombang 1] COA, Journals, Expenses, Reports
-│   │   ├── Actions/                          # PostJournalEntry.php, SeedDefaultCoa.php
+│   │   ├── Actions/                          # SeedDefaultAccountsAction.php
 │   │   ├── Contracts/                        # Interface resmi untuk dipanggil modul lain
 │   │   ├── Database/
 │   │   │   ├── Migrations/
@@ -342,10 +309,10 @@ erp-crm-saas/
 │   │   ├── Events/                           # ExpensePaid.php
 │   │   ├── Filament/
 │   │   │   ├── AccountingPlugin.php
-│   │   │   ├── Pages/                        # Neraca, Laba Rugi, Buku Besar (wajib komponen Filament 5)
+│   │   │   ├── Pages/                        # Neraca, Laba Rugi, Arus Kas (wajib komponen Filament 5)
 │   │   │   ├── Resources/
 │   │   │   └── Widgets/
-│   │   ├── Listeners/                        # RecordOrderJournal.php, RecordWithdrawalJournal.php, RecordPayrollJournal.php
+│   │   ├── Listeners/                        # PostOrderRevenueJournalListener.php, PostExpenseJournalListener.php, PostPayrollJournalListener.php
 │   │   ├── Models/
 │   │   ├── Providers/
 │   │   │   └── AccountingServiceProvider.php
@@ -499,9 +466,11 @@ namespace Modules\Accounting\Providers;
 
 use App\Support\BaseModuleServiceProvider;
 use Illuminate\Support\Facades\Event;
-use Modules\Accounting\Listeners\RecordOrderJournal;
-use Modules\Accounting\Listeners\RecordWithdrawalJournal;
-use Modules\Platform\Events\WithdrawalCompleted;
+use Modules\Accounting\Listeners\PostExpenseJournalListener;
+use Modules\Accounting\Listeners\PostOrderRevenueJournalListener;
+use Modules\Accounting\Listeners\PostPayrollJournalListener;
+use Modules\Accounting\Events\ExpensePaid;
+use Modules\Hris\Events\PayrollPaid;
 use Modules\Transaction\Events\OrderPaid;
 
 /**
@@ -530,8 +499,9 @@ class AccountingServiceProvider extends BaseModuleServiceProvider
      */
     protected function bootListeners(): void
     {
-        Event::listen(OrderPaid::class, RecordOrderJournal::class);
-        Event::listen(WithdrawalCompleted::class, RecordWithdrawalJournal::class);
+        Event::listen(ExpensePaid::class, PostExpenseJournalListener::class);
+        Event::listen(OrderPaid::class, PostOrderRevenueJournalListener::class);
+        Event::listen(PayrollPaid::class, PostPayrollJournalListener::class);
     }
 }
 ```
@@ -802,28 +772,26 @@ class CalculateOrderTotalTest extends TestCase
 }
 ```
 
-## 6. Cetak Biru Database Lengkap (60 Tabel Terintegrasi)
+## 6. Cetak Biru Database Lengkap (Terintegrasi, Zero Fund Holding)
 
 Seluruh tabel operasional di bawah ini wajib menyertakan `id`, `company_id` (indexed + FK ke `companies`), `created_at`, dan `updated_at`.
 
-### Grup 1: Platform SaaS, Multi-Tenancy, Wallet/Withdraw & Master Global (16 Tabel) — *Gelombang 1*
+### Grup 1: Platform SaaS, Multi-Tenancy, Manual Payment Methods & Master Global (13 Tabel) — *Gelombang 1*
 
 1. **`companies`**: `name`, `slug` (unique), `custom_domain`, `business_type`, `is_active`.
-2. **`company_settings`**: `company_id`, `currency`, `tax_rate`, `timezone`, `logo_path`, `payment_gateway_mode` (`platform_midtrans` default / `own_midtrans`), `midtrans_is_production` (boolean, default `false`), `midtrans_merchant_id`, `midtrans_server_key` *(encrypted)*, `midtrans_client_key`, `fonnte_token` *(encrypted)*, `invoice_prefix`.
+2. **`company_settings`**: `company_id`, `currency`, `tax_rate`, `timezone`, `logo_path`, `payment_gateway_mode` (`manual_only` default / `own_midtrans`), `midtrans_is_production` (boolean, default `false`), `midtrans_merchant_id`, `midtrans_server_key` *(encrypted)*, `midtrans_client_key`, `midtrans_display_mode` (`snap`/`core_api`/`both`, default `both`), `midtrans_default_mode` (`snap`/`core_api`, default `snap`), `midtrans_enabled_core_channels` (`json`, nullable), `fonnte_token` *(encrypted)*, `invoice_prefix`.
 3. **`users`**: standar Laravel + `phone`, `is_super_admin`.
 4. **`company_user`**: `company_id`, `user_id`, `branch_id`, `role_id`, `is_owner`.
 5. **`saas_modules`**: `slug` (unique: `pos`, `qr_order`, `accounting`, `hris`, `kpi`, `iot`, `membership`, `laundry`, `web`), `name`, `monthly_price`, `required_modules` (json).
 6. **`saas_bundles`**: `slug`, `name`, `monthly_price`, `annual_price`, `module_ids` (json), `is_active`.
 7. **`company_modules`**: `company_id`, `module_id`, `status` (`trial`/`active`/`expired`), `expires_at`, `limits` (json).
 8. **`saas_subscriptions`**: `company_id`, `bundle_id` (nullable), `order_number` (unique, prefix `SUB-`), `module_ids` (json), `amount`, `status`, `midtrans_snap_token`, `paid_at`.
-9. **`saas_payment_logs`**: `saas_subscription_id` (nullable), `trx_order_id` (nullable), `gateway_owner` (`platform`/`tenant`), `event`, `http_status`, `payload` (json).
-10. **`saas_tenant_wallets`**: `company_id` (unique), `available_balance` (`DECIMAL(19,4)`), `pending_balance` (`DECIMAL(19,4)`), `total_earned` (`DECIMAL(19,4)`), `total_withdrawn` (`DECIMAL(19,4)`).
-11. **`saas_wallet_transactions`**: `company_id`, `wallet_id`, `type` (`credit_sale`/`debit_withdraw`/`debit_fee`/`refund_reversal`/`adjustment`), `amount` (`DECIMAL(19,4)`), `balance_before` (`DECIMAL(19,4)`), `balance_after` (`DECIMAL(19,4)`), `reference_type`, `reference_id` *(polimorfik ke `trx_payments` / `saas_withdrawals`)*, `description`.
-12. **`saas_tenant_bank_accounts`**: `company_id`, `bank_code`, `bank_name`, `account_number`, `account_holder_name`, `is_primary`, `is_verified`.
-13. **`saas_withdrawals`**: `company_id`, `wallet_id`, `bank_account_id`, `withdrawal_number` (unique, prefix `WD-`), `amount` (`DECIMAL(19,4)`), `admin_fee` (`DECIMAL(19,4)`), `net_transfer_amount` (`DECIMAL(19,4)`), `bank_snapshot` (json), `status` (`pending`/`approved`/`processing`/`completed`/`rejected`), `requested_by`, `processed_by`, `processed_at`, `transfer_proof_path`, `rejection_reason`, `notes`.
-14. **`sys_tax_ptkp`** *(Global)*: `code` (`TK/0`..`K/3`), `ter_category` (`A`/`B`/`C`), `annual_amount`, `effective_year`.
-15. **`sys_tax_ter_brackets`** *(Global)*: `ter_category`, `min_gross`, `max_gross`, `rate_percent`, `effective_year`.
-16. **`sys_tax_progressive_brackets`** *(Global)*: `min_pkp`, `max_pkp`, `rate_percent`, `effective_year`.
+9. **`saas_payment_logs`**: `saas_subscription_id` (nullable), `trx_order_id` (nullable), `gateway_owner` (`platform`), `event`, `http_status`, `payload` (json). *(Khusus billing langganan SaaS `SUB-...`)*.
+10. **`platform_payment_settings`**: singleton pengaturan Midtrans Platform di `/backoffice` eksklusif untuk langganan SaaS (`is_enabled`, `environment`, `merchant_id`, `client_key` *(encrypted)*, `server_key` *(encrypted)*, `payment_display_mode`, `default_payment_mode`, `enabled_core_channels`, `updated_by`).
+11. **`company_bank_accounts`**: Metode pembayaran manual penerimaan pelanggan milik tenant (`company_id`, `type` (`bank_transfer`/`qris_static`), `label`, `bank_name` (nullable), `account_number` (nullable), `account_holder`, `qris_image_path` (nullable), `qris_nmid` (nullable), `instructions` (nullable), `accounting_account_id` nullable FK `acc_accounts` `nullOnDelete`, `is_active`, `is_primary`).
+12. **`sys_tax_ptkp`** *(Global)*: `code` (`TK/0`..`K/3`), `ter_category` (`A`/`B`/`C`), `annual_amount`, `effective_year`.
+13. **`sys_tax_ter_brackets`** *(Global)*: `ter_category`, `min_gross`, `max_gross`, `rate_percent`, `effective_year`.
+14. **`sys_tax_progressive_brackets`** *(Global)*: `min_pkp`, `max_pkp`, `rate_percent`, `effective_year`.
 
 ### Grup 2: Core Master Data, CRM & Inventori (10 Tabel) — *Gelombang 1*
 
@@ -846,12 +814,12 @@ Seluruh tabel operasional di bawah ini wajib menyertakan `id`, `company_id` (ind
 30. **`trx_order_items`**: `company_id`, `order_id`, `product_variant_id`, `item_name_snapshot`, `qty` (`DECIMAL(10,2)`), `unit_snapshot`, `unit_price`, `cost_price_snapshot`, `discount_amount`, `subtotal`, `kitchen_status` (`queued`/`cooking`/`done`), `notes`.
 31. **`trx_order_stages`**: `company_id`, `order_id`, `handled_by_employee_id`, `stage_name`, `started_at`, `completed_at`, `notes`.
 32. **`trx_order_vouchers`**: `company_id`, `order_id`, `voucher_id`, `voucher_code_snapshot`, `discount_applied`.
-33. **`trx_payments`**: `company_id`, `order_id`, `payment_method` (`cash`/`qris`/`va`/`transfer`/`quota`), `gateway_owner` (`offline`/`tenant`/`platform`), `account_id`, `amount` (`DECIMAL(19,4)`), `gateway_fee_amount` (`DECIMAL(19,4)`), `platform_fee_amount` (`DECIMAL(19,4)`), `net_amount` (`DECIMAL(19,4)`), `paid_at`, `gateway_reference`, `status`.
+33. **`trx_payments`**: `company_id`, `order_id`, `account_id`, `company_bank_account_id` (nullable FK `company_bank_accounts`), `payment_method` (`cash`/`qris`/`va`/`transfer`/`quota`), `gateway_mode` (`manual`/`own_midtrans`), `payment_mode`, `payment_channel`, `amount` (`DECIMAL(19,4)`), `gateway_fee_amount` (`DECIMAL(19,4)`), `platform_fee_amount` (`DECIMAL(19,4)`), `net_amount` (`DECIMAL(19,4)`), `paid_at`, `gateway_reference`, `proof_image_path`, `sender_name`, `sender_note`, `proof_uploaded_at`, `verified_by`, `verified_at`, `rejection_reason`, `status` (`pending`/`waiting_verification`/`paid`/`rejected`/`failed`/`refunded`).
 34. **`trx_order_logs`**: `company_id`, `order_id`, `event`, `payload` (json), `created_by`.
 
 ### Grup 4: Akuntansi Double-Entry (4 Tabel) — *Gelombang 1*
 
-35. **`acc_accounts`**: `company_id`, `parent_id`, `code`, `name`, `type` (`asset`/`liability`/`equity`/`revenue`/`expense`), `normal_balance` (`debit`/`credit`), `is_system`. *(Wajib punya akun sistem: Kas, Bank, Piutang/Saldo Platform, Persediaan, Pendapatan, HPP, Beban Biaya Payment Gateway).*
+35. **`acc_accounts`**: `company_id`, `parent_id`, `code`, `name`, `type` (`asset`/`liability`/`equity`/`revenue`/`expense`), `normal_balance` (`debit`/`credit`), `is_system`. *(Wajib punya akun sistem: `1101` Kas, `1102` Bank, `1104` Piutang Usaha, `1201` Persediaan Barang, `4101` Pendapatan Penjualan, `5101` HPP, `6102` Beban Operasional).*
 36. **`acc_journals`**: `company_id`, `branch_id`, `journal_number`, `journal_date`, `description`, `reference_type`, `reference_id`, `status` (`draft`/`posted`/`void`), `created_by`.
 37. **`acc_journal_items`**: `company_id`, `journal_id`, `account_id`, `debit` (`DECIMAL(19,4)`), `credit` (`DECIMAL(19,4)`), `memo`.
 38. **`acc_expenses`**: `company_id`, `branch_id`, `contact_id`, `expense_account_id`, `payment_account_id`, `expense_number`, `amount`, `expense_date`, `due_date`, `receipt_path`, `status`.
@@ -899,12 +867,11 @@ Setiap kali AI membangun fitur yang menyentuh lebih dari satu modul, ikuti jalur
 
 | Event | Dipicu Oleh | Listener yang Mendengarkan | Aksi yang Dijalankan |
 | :--- | :--- | :--- | :--- |
-| `CompanyRegistered` | `Platform` | `Platform`, `Core`, `Accounting`, `Hris` | Buat baris `saas_tenant_wallets` (saldo 0), buat cabang utama (`is_main`), seed COA default sesuai `business_type`, buat baris `company_settings` (`payment_gateway_mode = 'platform_midtrans'`) & `hr_payroll_settings` (`enable_pph21 = false`). |
-| `OrderPaid` | `Transaction` | `Platform`, `Core`, `Accounting`, `Pos`, `Membership` | Jika `gateway_owner = 'platform'`, kredit `saas_tenant_wallets` sebesar `net_amount` + catat `saas_wallet_transactions`; potong `inv_stocks` + catat `inv_stock_movements`; buat jurnal otomatis (jika `platform`, Debit **Saldo Platform** + **Beban Fee PG**; jika `tenant`/`offline`, Debit **Kas/Bank**); kirim pesanan ke KDS (`kitchen_status = queued`); aktifkan `mem_subscriptions` jika item bertipe membership. |
-| `WithdrawalCompleted` | `Platform` | `Accounting` | Buat jurnal otomatis di pembukuan tenant: **Debit** Bank UMKM (+ Beban Biaya Transfer jika ada `admin_fee`), **Kredit** Saldo/Piutang Platform. |
+| `CompanyRegistered` | `Platform` | `Platform`, `Core`, `Accounting`, `Hris` | Buat cabang utama (`is_main`), seed COA default sesuai `business_type`, buat baris `company_settings` (`payment_gateway_mode = 'manual_only'`) & `hr_payroll_settings` (`enable_pph21 = false`). |
+| `OrderPaid` | `Transaction` | `Platform` (WhatsApp), `Core`, `Accounting`, `Web` (KDS), `Membership` | Potong `inv_stocks` + catat `inv_stock_movements`; buat jurnal otomatis (Debit langsung akun kas/bank tujuan `payment.account_id`, fallback `1101` Kas untuk tunai atau `1102` Bank untuk transfer/QRIS/BYOG Midtrans + Beban Fee Gateway jika ada, Kredit Pendapatan & catat HPP); kirim pesanan ke KDS (`kitchen_status = queued`); aktifkan `mem_subscriptions` jika item bertipe membership; kirim notifikasi WhatsApp bila terkonfigurasi. |
 | `ExpensePaid` | `Accounting` | `Accounting` | Buat jurnal otomatis Debit Beban & Kredit Kas/Bank. |
 | `IotLogReceived` | `Iot` | `Hris`, `Membership` | Jika `purpose = attendance` → evaluasi shift & update `hr_attendances`. Jika `purpose = member_checkin` → validasi & catat `mem_checkins`. |
-| `PayrollPaid` | `Hris` | `Accounting` | Buat jurnal Debit Beban Gaji/Bonus/BPJS & Kredit Kas/Bank + Utang PPh 21 (jika `enable_pph21 = true`). |
+| `PayrollPaid` | `Hris` | `Accounting`, `Platform` | Buat jurnal Debit Beban Gaji/Bonus/BPJS & Kredit Kas/Bank + Utang PPh 21 (jika `enable_pph21 = true`), dan kirim notifikasi WhatsApp slip gaji bila terkonfigurasi. |
 
 ## 8. Checklist Eksekusi AI untuk Setiap Tugas Baru
 
@@ -913,10 +880,10 @@ Sebelum menulis dan menyelesaikan kode untuk fitur apa pun, AI WAJIB memverifika
 1. **Identifikasi Modul:** Pastikan file ditempatkan di `modules/{ModuleName}/` yang sesuai (bukan menumpuk di `app/`).
 2. **Clean Code & Zero-PHP in Blade:** Pastikan seluruh logika PHP berada di dalam PHP Class (Actions/Services/Livewire Class/View Components), tidak ada satu pun tag `@php` atau `<?php` di dalam file `.blade.php`, dan gunakan *strict typing* serta *early return*.
 3. **Standar Komentar Bahasa Inggris:** Pastikan setiap class, function/method, dan blok logika penting memiliki komentar berbahasa Inggris dengan format `/** ... */` di dalam PHP Class dan `<!-- ... -->` di dalam file `.blade.php`.
-4. **Migration & Indexing:** Gunakan tipe `DECIMAL` yang presisi, tambahkan *composite index* diawali `company_id`, dan pasang *foreign key* (`nullOnDelete()` untuk lintas modul opsional, `restrictOnDelete()` untuk integritas keuangan & dompet).
+4. **Migration & Indexing:** Gunakan tipe `DECIMAL` yang presisi, tambahkan *composite index* diawali `company_id`, dan pasang *foreign key* (`nullOnDelete()` untuk lintas modul opsional, `restrictOnDelete()` untuk integritas keuangan).
 5. **Model:** Pasang `use BelongsToCompany;`, definisikan `$casts` (termasuk `encrypted` untuk API key & `decimal:4` untuk uang).
-6. **Logika Bisnis & Locking:** Taruh di `Actions/` (bukan langsung menumpuk di Filament Resource atau Controller), bungkus operasi multi-tabel dengan `DB::transaction()`, dan gunakan `lockForUpdate()` untuk segala mutasi saldo dompet/withdraw.
-7. **Verifikasi Webhook Midtrans:** WAJIB memverifikasi `signature_key` menggunakan *server key* yang sesuai (`config` untuk rute Platform, atau `company_settings.midtrans_server_key` untuk rute Tenant) dan mencatat *payload* mentah ke log sebelum memproses status lunas.
+6. **Logika Bisnis & Locking:** Taruh di `Actions/` atau `Services/` (bukan langsung menumpuk di Filament Resource atau Controller), bungkus operasi multi-tabel dengan `DB::transaction()`, dan gunakan `lockForUpdate()` saat memutasi pembayaran/verifikasi bukti/order agar anti *race-condition*.
+7. **Verifikasi Webhook Midtrans & Kepatuhan *Zero Fund Holding*:** WAJIB memverifikasi `signature_key` menggunakan *server key* yang sesuai (`platform_payment_settings` khusus rute langganan SaaS `SUB-...`, atau `company_settings.midtrans_server_key` khusus rute BYOG tenant `/api/webhooks/midtrans/tenant/{company:slug}`) dan mencatat *payload* mentah ke log sebelum memproses status lunas. DILARANG mem-fallback transaksi pelanggan tenant ke Server Key milik Platform.
 8. **Filament 5 Resource/Page:** Pasang `use RequiresModule;` untuk modul non-core, lalu daftarkan lewat `{Module}Plugin.php`.
 9. **UI Anti-"AI Slop" & Komponen Blade Filament 5:** Pastikan tidak ada gradasi norak, efek *glow*, emoji dekoratif, atau markup kartu/tombol mentah yang meniru UI Filament secara manual; setiap *custom page* di panel Filament WAJIB memakai komponen Blade resmi Filament 5 (`<x-filament-panels::page>`, `<x-filament::section>`, `<x-filament::button>`, `<x-filament::badge>`, `<x-filament::fieldset>`, dll.) agar konsisten dengan *Light/Dark Mode*.
 10. **Validasi Jurnal:** Setiap *Action* yang menulis ke `acc_journal_items` WAJIB memverifikasi `SUM(debit) === SUM(credit)` menggunakan `bcmath` sebelum *commit*.

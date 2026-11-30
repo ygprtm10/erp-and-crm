@@ -10,10 +10,6 @@ use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
-use Modules\Hris\Enums\AttendanceSource;
-use Modules\Hris\Enums\EmploymentStatus;
-use Modules\Hris\Enums\LeaveType;
-use Modules\Hris\Enums\PtkpStatus;
 use Modules\Hris\Filament\HrisPlugin;
 use Modules\Hris\Filament\Resources\AttendanceResource;
 use Modules\Hris\Filament\Resources\AttendanceResource\Pages\ListAttendances;
@@ -30,12 +26,7 @@ use Modules\Hris\Models\Attendance;
 use Modules\Hris\Models\Employee;
 use Modules\Hris\Models\LeaveRequest;
 use Modules\Hris\Models\PayrollRun;
-use Modules\Hris\Services\AttendanceService;
-use Modules\Hris\Services\LeaveRequestService;
-use Modules\Hris\Services\PayrollCalculationService;
-use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Filament\Tenant\Pages\CompanySettingsPage;
-use Modules\Platform\Models\SaasModule;
 use Tests\TestCase;
 
 /**
@@ -46,19 +37,21 @@ class HrisModuleGatingAndIsolationTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure Toko Maju accesses all HRIS resources and payroll settings while Gym Sehat receives 403 Forbidden.
+     * Ensure PT Sinergi Karya accesses all HRIS resources while Toko Maju and Gym Sehat receive 403 Forbidden.
      */
-    public function test_requires_module_grants_toko_maju_and_forbids_gym_sehat_across_all_hris_routes(): void
+    public function test_requires_module_grants_sinergi_karya_and_forbids_toko_maju_and_gym_sehat(): void
     {
-        /** Arrange seeded Toko Maju (hris active) and Gym Sehat (hris inactive). */
+        /** Arrange seeded PT Sinergi Karya (hris active) and Toko Maju / Gym Sehat (hris inactive). */
         $this->seed(DatabaseSeeder::class);
 
         $appPanel = Filament::getPanel('app');
         $this->assertTrue($appPanel->hasPlugin('hris'));
         $this->assertSame('hris', HrisPlugin::make()->getId());
 
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
@@ -72,129 +65,102 @@ class HrisModuleGatingAndIsolationTest extends TestCase
             PayrollRunResource::class,
         ];
 
-        /** Act & Assert 1: Toko Maju owner can access every HRIS resource and sees payroll defaults in settings. */
-        $this->actingAs($owner1);
+        /** Act & Assert 1: PT Sinergi Karya owner accesses every HRIS resource and sees payroll defaults in settings. */
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel($appPanel);
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         foreach ($resourceClasses as $resourceClass) {
             $this->assertTrue($resourceClass::canAccess());
-            $this->get($resourceClass::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
+            $this->get($resourceClass::getUrl('index', ['tenant' => $sinergiKarya]))->assertOk();
         }
 
-        $seededRun = PayrollRun::query()->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $this->get(PayrollRunResource::getUrl('view', ['tenant' => $tokoMaju, 'record' => $seededRun]))->assertOk();
+        $seededRun = PayrollRun::query()->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $this->get(PayrollRunResource::getUrl('view', ['tenant' => $sinergiKarya, 'record' => $seededRun]))->assertOk();
 
-        $this->get(CompanySettingsPage::getUrl(['tenant' => $tokoMaju]))
+        $this->get(CompanySettingsPage::getUrl(['tenant' => $sinergiKarya]))
             ->assertOk()
             ->assertSee('Pengaturan Default Payroll (PPh 21 &amp; BPJS)', false);
 
         $this->flushSession();
 
-        /** Act & Assert 2: Gym Sehat owner receives 403 Forbidden on all HRIS routes and does not see payroll defaults. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Act & Assert 2: Toko Maju and Gym Sehat owners receive 403 Forbidden on all HRIS routes. */
+        foreach ([[$owner1, $tokoMaju], [$owner2, $gymSehat]] as [$deniedUser, $deniedCompany]) {
+            $this->actingAs($deniedUser);
+            Filament::setTenant($deniedCompany, isQuiet: true);
 
-        foreach ($resourceClasses as $resourceClass) {
-            $this->assertFalse($resourceClass::canAccess());
-            $this->get($resourceClass::getUrl('index', ['tenant' => $gymSehat]))->assertForbidden();
+            foreach ($resourceClasses as $resourceClass) {
+                $this->assertFalse($resourceClass::canAccess());
+                $this->get($resourceClass::getUrl('index', ['tenant' => $deniedCompany]))->assertForbidden();
+            }
+
+            $this->get(CompanySettingsPage::getUrl(['tenant' => $deniedCompany]))
+                ->assertOk()
+                ->assertDontSee('Pengaturan Default Payroll (PPh 21 &amp; BPJS)', false);
+
+            $this->flushSession();
         }
-
-        $this->get(CompanySettingsPage::getUrl(['tenant' => $gymSehat]))
-            ->assertOk()
-            ->assertDontSee('Pengaturan Default Payroll (PPh 21 &amp; BPJS)', false);
     }
 
     /**
      * Ensure HRIS employees, attendances, leave requests, and payroll runs stay strictly isolated per tenant.
      */
-    public function test_hris_resources_enforce_cross_tenant_isolation_when_both_tenants_have_hris_active(): void
+    public function test_hris_resources_enforce_cross_tenant_isolation_between_active_hris_tenants(): void
     {
-        /** Arrange seeded Toko Maju and activate hris on Gym Sehat with its own HRIS records. */
+        /** Arrange seeded PT Sinergi Karya and Gaya Studio (both with active HRIS and independent records). */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $salonOwner = User::query()->where('email', 'salon@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $gayaStudio = Company::query()->where('slug', 'gaya-studio')->firstOrFail();
 
-        $hrisModule = SaasModule::query()->where('slug', 'hris')->firstOrFail();
-        app(ActivateCompanyModulesAction::class)->execute($gymSehat, [$hrisModule->getKey()]);
+        $sinergiEmployee = Employee::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $sinergiAttendance = Attendance::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $sinergiLeave = LeaveRequest::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $sinergiPayrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
 
-        $gymEmployee = Employee::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'employee_code' => 'GYM-STF-01',
-            'full_name' => 'Gym Trainer',
-            'ptkp_status' => PtkpStatus::Tk0,
-            'base_salary' => '5500000.0000',
-            'employment_status' => EmploymentStatus::Active,
-            'join_date' => now()->toDateString(),
-        ]);
+        $salonEmployee = Employee::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
+        $salonAttendance = Attendance::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
+        $salonLeave = LeaveRequest::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
+        $salonPayrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $gayaStudio->getKey())->firstOrFail();
 
-        $gymAttendance = app(AttendanceService::class)->recordClockIn(
-            employee: $gymEmployee,
-            clockInAt: now()->setTime(9, 0),
-            source: AttendanceSource::Web,
-        );
-
-        $gymLeave = app(LeaveRequestService::class)->submitLeave(
-            employee: $gymEmployee,
-            type: LeaveType::Annual,
-            startDate: now()->addDays(5),
-            endDate: now()->addDays(5),
-            reason: 'Gym staff leave',
-        );
-
-        $gymPayrollRun = app(PayrollCalculationService::class)->generatePayrollRun(
-            company: $gymSehat,
-            periodMonth: (int) now()->month,
-            periodYear: (int) now()->year,
-            applyPph21: false,
-            applyBpjs: false,
-            payrollNumber: 'PAY-GYM-001',
-        );
-
-        $tokoEmployee = Employee::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoAttendance = Attendance::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoLeave = LeaveRequest::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoPayrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-
-        /** Assert Toko Maju sees only Toko Maju records and gets 404 for Gym Sehat employee/payroll URLs. */
-        $this->actingAs($owner1);
+        /** Assert PT Sinergi Karya sees only its own records and gets 404 for Gaya Studio employee/payroll URLs. */
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         Livewire::test(ListEmployees::class)
-            ->assertCanSeeTableRecords([$tokoEmployee])
-            ->assertCanNotSeeTableRecords([$gymEmployee]);
+            ->assertCanSeeTableRecords([$sinergiEmployee])
+            ->assertCanNotSeeTableRecords([$salonEmployee]);
 
         Livewire::test(ListAttendances::class)
-            ->assertCanSeeTableRecords([$tokoAttendance])
-            ->assertCanNotSeeTableRecords([$gymAttendance]);
+            ->assertCanSeeTableRecords([$sinergiAttendance])
+            ->assertCanNotSeeTableRecords([$salonAttendance]);
 
         Livewire::test(ListLeaveRequests::class)
-            ->assertCanSeeTableRecords([$tokoLeave])
-            ->assertCanNotSeeTableRecords([$gymLeave]);
+            ->assertCanSeeTableRecords([$sinergiLeave])
+            ->assertCanNotSeeTableRecords([$salonLeave]);
 
         Livewire::test(ListPayrollRuns::class)
-            ->assertCanSeeTableRecords([$tokoPayrollRun])
-            ->assertCanNotSeeTableRecords([$gymPayrollRun]);
+            ->assertCanSeeTableRecords([$sinergiPayrollRun])
+            ->assertCanNotSeeTableRecords([$salonPayrollRun]);
 
-        $this->get('/app/'.$tokoMaju->slug.'/employees/'.$gymEmployee->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/payroll-runs/'.$gymPayrollRun->getKey())->assertNotFound();
+        $this->get('/app/'.$sinergiKarya->slug.'/employees/'.$salonEmployee->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$sinergiKarya->slug.'/payroll-runs/'.$salonPayrollRun->getKey())->assertNotFound();
 
         $this->flushSession();
 
-        /** Assert Gym Sehat sees only Gym Sehat records. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Assert Gaya Studio sees only Gaya Studio records. */
+        $this->actingAs($salonOwner);
+        Filament::setTenant($gayaStudio, isQuiet: true);
 
         Livewire::test(ListEmployees::class)
-            ->assertCanSeeTableRecords([$gymEmployee])
-            ->assertCanNotSeeTableRecords([$tokoEmployee]);
+            ->assertCanSeeTableRecords([$salonEmployee])
+            ->assertCanNotSeeTableRecords([$sinergiEmployee]);
 
         Livewire::test(ListPayrollRuns::class)
-            ->assertCanSeeTableRecords([$gymPayrollRun])
-            ->assertCanNotSeeTableRecords([$tokoPayrollRun]);
+            ->assertCanSeeTableRecords([$salonPayrollRun])
+            ->assertCanNotSeeTableRecords([$sinergiPayrollRun]);
     }
 }

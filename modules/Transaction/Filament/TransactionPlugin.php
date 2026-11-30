@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Modules\Transaction\Filament;
 
+use App\Models\Company;
 use Filament\Contracts\Plugin;
+use Filament\Facades\Filament;
+use Filament\Navigation\NavigationItem;
 use Filament\Panel;
+use Filament\Support\Icons\Heroicon;
+use Modules\Transaction\Filament\Pages\PosCashierPage;
 
 /**
- * Filament 5 plugin that registers all Transaction & POS resources, pages, and widgets.
+ * Filament 5 plugin that registers Transaction resources, widgets, and the cross-panel POS navigation link.
  */
 class TransactionPlugin implements Plugin
 {
@@ -29,7 +34,7 @@ class TransactionPlugin implements Plugin
     }
 
     /**
-     * Discover and register Transaction UI components on the given Filament panel.
+     * Discover Transaction resources/widgets and register a navigation link to the dedicated POS panel.
      */
     public function register(Panel $panel): void
     {
@@ -38,14 +43,28 @@ class TransactionPlugin implements Plugin
                 in: base_path('modules/Transaction/Filament/Resources'),
                 for: 'Modules\\Transaction\\Filament\\Resources',
             )
-            ->discoverPages(
-                in: base_path('modules/Transaction/Filament/Pages'),
-                for: 'Modules\\Transaction\\Filament\\Pages',
-            )
             ->discoverWidgets(
                 in: base_path('modules/Transaction/Filament/Widgets'),
                 for: 'Modules\\Transaction\\Filament\\Widgets',
-            );
+            )
+            ->navigationItems([
+                NavigationItem::make('Kasir POS')
+                    ->group('Transaksi & POS')
+                    ->icon(Heroicon::OutlinedComputerDesktop)
+                    ->sort(-1)
+                    ->visible(static function (): bool {
+                        $tenant = Filament::getTenant();
+
+                        return $tenant instanceof Company && $tenant->hasActiveModule('pos');
+                    })
+                    ->url(static function (): string {
+                        $tenant = Filament::getTenant();
+
+                        return $tenant instanceof Company
+                            ? PosCashierPage::getUrl(panel: 'pos', tenant: $tenant)
+                            : '#';
+                    }),
+            ]);
     }
 
     /**

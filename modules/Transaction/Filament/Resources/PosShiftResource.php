@@ -57,6 +57,11 @@ class PosShiftResource extends Resource
     protected static string|UnitEnum|null $navigationGroup = 'Transaksi & POS';
 
     /**
+     * Sort order inside the Transaksi & POS navigation group.
+     */
+    protected static ?int $navigationSort = 3;
+
+    /**
      * Return the required module slug controlling access to this resource.
      */
     public static function requiredModuleSlug(): string

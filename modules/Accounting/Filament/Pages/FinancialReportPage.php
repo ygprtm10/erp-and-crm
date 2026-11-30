@@ -15,12 +15,15 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
+use Modules\Accounting\Services\FinancialReportExportService;
 use Modules\Accounting\Services\FinancialReportService;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use UnitEnum;
 
 /**
- * Displays Trial Balance and Profit & Loss financial reports for accounting-enabled tenants.
+ * Displays Trial Balance, Profit & Loss, Balance Sheet, and Cash Flow reports with PDF/Excel exports.
  *
  * @property-read Schema $form
  */
@@ -59,6 +62,11 @@ class FinancialReportPage extends Page
      * The navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Akuntansi';
+
+    /**
+     * Sort order inside the Akuntansi navigation group.
+     */
+    protected static ?int $navigationSort = 1;
 
     /**
      * The page title displayed in the header.
@@ -121,21 +129,77 @@ class FinancialReportPage extends Page
     }
 
     /**
+     * Expose PDF and Excel (.xlsx) export actions in the Filament page header.
+     *
+     * @return array<int, Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('exportPdf')
+                ->label('Ekspor PDF')
+                ->icon(Heroicon::OutlinedDocumentArrowDown)
+                ->color('gray')
+                ->action(function (): ?StreamedResponse {
+                    $tenant = Filament::getTenant();
+
+                    if (! $tenant instanceof Company) {
+                        return null;
+                    }
+
+                    [$startDate, $endDate] = $this->resolveDateRange();
+
+                    return app(FinancialReportExportService::class)->exportPdf(
+                        company: $tenant,
+                        reportType: $this->activeTab,
+                        startDate: Carbon::parse($startDate),
+                        endDate: Carbon::parse($endDate),
+                    );
+                }),
+            Action::make('exportExcel')
+                ->label('Ekspor Excel (.xlsx)')
+                ->icon(Heroicon::OutlinedTableCells)
+                ->color('primary')
+                ->action(function (): ?StreamedResponse {
+                    $tenant = Filament::getTenant();
+
+                    if (! $tenant instanceof Company) {
+                        return null;
+                    }
+
+                    [$startDate, $endDate] = $this->resolveDateRange();
+
+                    return app(FinancialReportExportService::class)->exportExcel(
+                        company: $tenant,
+                        reportType: $this->activeTab,
+                        startDate: Carbon::parse($startDate),
+                        endDate: Carbon::parse($endDate),
+                    );
+                }),
+        ];
+    }
+
+    /**
      * Validate filter form state and refresh computed financial reports.
      */
     public function applyFilters(): void
     {
         $this->form->getState();
 
-        unset($this->trialBalanceData, $this->profitAndLossData);
+        unset(
+            $this->trialBalanceData,
+            $this->profitAndLossData,
+            $this->balanceSheetData,
+            $this->cashFlowData,
+        );
     }
 
     /**
-     * Switch the visible report tab between Trial Balance and Profit & Loss.
+     * Switch the visible report tab among Trial Balance, Profit & Loss, Balance Sheet, and Cash Flow.
      */
     public function setActiveTab(string $tab): void
     {
-        if (! in_array($tab, ['trial_balance', 'profit_and_loss'], true)) {
+        if (! in_array($tab, ['trial_balance', 'profit_and_loss', 'balance_sheet', 'cash_flow'], true)) {
             return;
         }
 
@@ -163,7 +227,7 @@ class FinancialReportPage extends Page
                 'rows' => [],
                 'total_debit' => $this->formatRupiah('0.0000'),
                 'total_credit' => $this->formatRupiah('0.0000'),
-                'badge_label' => 'Balanced',
+                'badge_label' => 'Seimbang / Balanced',
                 'badge_color' => 'success',
             ];
         }
@@ -240,6 +304,137 @@ class FinancialReportPage extends Page
             'total_expense' => $this->formatRupiah($report->totalExpense),
             'net_profit' => $this->formatRupiah($report->netProfit),
             'net_color' => $isProfit ? 'success' : 'danger',
+        ];
+    }
+
+    /**
+     * Return pre-formatted Balance Sheet (Neraca) sections as of end_date for Blade rendering.
+     *
+     * @return array{
+     *     as_of_label: string,
+     *     assets: list<array{code: string, name: string, amount: string}>,
+     *     liabilities: list<array{code: string, name: string, amount: string}>,
+     *     equity: list<array{code: string, name: string, amount: string}>,
+     *     total_assets: string,
+     *     total_liabilities: string,
+     *     total_equity: string,
+     *     total_liabilities_and_equity: string,
+     *     badge_label: string,
+     *     badge_color: string
+     * }
+     */
+    #[Computed]
+    public function balanceSheetData(): array
+    {
+        $tenant = Filament::getTenant();
+        [, $endDate] = $this->resolveDateRange();
+        $asOfCarbon = Carbon::parse($endDate);
+
+        if (! $tenant instanceof Company) {
+            return [
+                'as_of_label' => $asOfCarbon->format('d M Y'),
+                'assets' => [],
+                'liabilities' => [],
+                'equity' => [],
+                'total_assets' => $this->formatRupiah('0.0000'),
+                'total_liabilities' => $this->formatRupiah('0.0000'),
+                'total_equity' => $this->formatRupiah('0.0000'),
+                'total_liabilities_and_equity' => $this->formatRupiah('0.0000'),
+                'badge_label' => 'Seimbang / Balanced',
+                'badge_color' => 'success',
+            ];
+        }
+
+        $report = app(FinancialReportService::class)->getBalanceSheet((int) $tenant->getKey(), $asOfCarbon);
+
+        $formatRows = fn (array $rows): array => array_map(fn (array $row): array => [
+            'code' => $row['code'],
+            'name' => $row['name'],
+            'amount' => $this->formatRupiah($row['amount']),
+        ], $rows);
+
+        return [
+            'as_of_label' => $asOfCarbon->format('d M Y'),
+            'assets' => $formatRows($report['assets']),
+            'liabilities' => $formatRows($report['liabilities']),
+            'equity' => $formatRows($report['equity']),
+            'total_assets' => $this->formatRupiah($report['total_assets']),
+            'total_liabilities' => $this->formatRupiah($report['total_liabilities']),
+            'total_equity' => $this->formatRupiah($report['total_equity']),
+            'total_liabilities_and_equity' => $this->formatRupiah($report['total_liabilities_and_equity']),
+            'badge_label' => $report['is_balanced'] ? 'Seimbang / Balanced' : 'Tidak Seimbang',
+            'badge_color' => $report['is_balanced'] ? 'success' : 'danger',
+        ];
+    }
+
+    /**
+     * Return pre-formatted Cash Flow Statement (Arus Kas) sections and reconciliation summary for Blade rendering.
+     *
+     * @return array{
+     *     operating_items: list<array{code: string, name: string, amount: string}>,
+     *     investing_items: list<array{code: string, name: string, amount: string}>,
+     *     financing_items: list<array{code: string, name: string, amount: string}>,
+     *     operating_net: string,
+     *     investing_net: string,
+     *     financing_net: string,
+     *     opening_cash: string,
+     *     net_change: string,
+     *     closing_cash: string,
+     *     net_change_color: string,
+     *     badge_label: string,
+     *     badge_color: string
+     * }
+     */
+    #[Computed]
+    public function cashFlowData(): array
+    {
+        $tenant = Filament::getTenant();
+
+        if (! $tenant instanceof Company) {
+            return [
+                'operating_items' => [],
+                'investing_items' => [],
+                'financing_items' => [],
+                'operating_net' => $this->formatRupiah('0.0000'),
+                'investing_net' => $this->formatRupiah('0.0000'),
+                'financing_net' => $this->formatRupiah('0.0000'),
+                'opening_cash' => $this->formatRupiah('0.0000'),
+                'net_change' => $this->formatRupiah('0.0000'),
+                'closing_cash' => $this->formatRupiah('0.0000'),
+                'net_change_color' => 'success',
+                'badge_label' => 'Terekonsiliasi',
+                'badge_color' => 'success',
+            ];
+        }
+
+        [$startDate, $endDate] = $this->resolveDateRange();
+        $report = app(FinancialReportService::class)->getCashFlowStatement(
+            companyId: (int) $tenant->getKey(),
+            startDate: Carbon::parse($startDate),
+            endDate: Carbon::parse($endDate),
+        );
+
+        $formatItems = fn (array $items): array => array_map(fn (array $row): array => [
+            'code' => $row['code'],
+            'name' => $row['name'],
+            'amount' => $this->formatRupiah($row['amount']),
+        ], $items);
+
+        $isPositiveChange = bccomp($report['net_cash_change'], '0.0000', 4) >= 0;
+
+        return [
+            'operating_items' => $formatItems($report['operating']['items']),
+            'investing_items' => $formatItems($report['investing']['items']),
+            'financing_items' => $formatItems($report['financing']['items']),
+            'operating_net' => $this->formatRupiah($report['operating']['net_total']),
+            'investing_net' => $this->formatRupiah($report['investing']['net_total']),
+            'financing_net' => $this->formatRupiah($report['financing']['net_total']),
+            'opening_cash' => $this->formatRupiah($report['opening_cash_balance']),
+            'net_change' => $this->formatRupiah($report['net_cash_change']),
+            'closing_cash' => $this->formatRupiah($report['closing_cash_balance']),
+            'net_change_color' => $isPositiveChange ? 'success' : 'danger',
+            'badge_label' => $report['is_reconciled'] ? 'Terekonsiliasi' : 'Selisih Rekonsiliasi',
+            'badge_color' => $report['is_reconciled'] ? 'success' : 'danger',
         ];
     }
 

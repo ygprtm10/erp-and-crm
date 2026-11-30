@@ -40,14 +40,14 @@ use Modules\Membership\Models\MembershipFreezeLog;
 use Modules\Membership\Models\MembershipPlan;
 use Modules\Platform\Database\Factories\CompanyFactory;
 use Modules\Platform\Enums\CompanyModuleStatus;
+use Modules\Platform\Models\CompanyBankAccount;
 use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Models\CompanyUser;
 use Modules\Platform\Models\SaasSubscription;
-use Modules\Platform\Models\SaasTenantBankAccount;
-use Modules\Platform\Models\SaasTenantWallet;
-use Modules\Platform\Models\SaasWithdrawal;
+use Modules\Platform\Models\WhatsAppNotificationLog;
 use Modules\Transaction\Models\Order;
+use Modules\Transaction\Models\Payment;
 use Modules\Transaction\Models\PosShift;
 use Modules\Transaction\Models\PosTable;
 use Modules\Web\Models\LaundryStageTemplate;
@@ -146,27 +146,19 @@ class Company extends Model implements HasName
     }
 
     /**
-     * Define the escrow wallet owned by this company for Platform Midtrans settlements.
-     */
-    public function wallet(): HasOne
-    {
-        return $this->hasOne(SaasTenantWallet::class);
-    }
-
-    /**
-     * Define the verified withdrawal destination bank accounts belonging to this company.
+     * Define the manual payment methods (bank accounts & static QRIS) belonging to this company.
      */
     public function bankAccounts(): HasMany
     {
-        return $this->hasMany(SaasTenantBankAccount::class);
+        return $this->hasMany(CompanyBankAccount::class);
     }
 
     /**
-     * Define the withdrawal requests submitted by this company.
+     * Define WhatsApp notification audit logs belonging to this company.
      */
-    public function withdrawals(): HasMany
+    public function whatsappNotificationLogs(): HasMany
     {
-        return $this->hasMany(SaasWithdrawal::class);
+        return $this->hasMany(WhatsAppNotificationLog::class);
     }
 
     /**
@@ -263,6 +255,14 @@ class Company extends Model implements HasName
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    /**
+     * Define transaction payments belonging to this company.
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
     }
 
     /**

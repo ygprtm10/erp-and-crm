@@ -38,22 +38,22 @@ class IotFilamentWorkflowTest extends TestCase
      */
     public function test_create_iot_device_hashes_token_and_sends_notification(): void
     {
-        /** Arrange seeded Toko Maju tenant and owner user. */
+        /** Arrange seeded PT Sinergi Karya tenant and owner user. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Act by creating a new ESP32 device via the Filament CreateIotDevice page. */
         Livewire::test(CreateIotDevice::class)
             ->fillForm([
-                'device_code' => 'ESP32-KASIR-02',
-                'name' => 'Terminal Kasir 2',
+                'device_code' => 'ESP32-LANTAI-02',
+                'name' => 'Terminal Lantai 2',
                 'branch_id' => $branch->getKey(),
                 'device_type' => IotDeviceType::AttendanceHybrid->value,
                 'cooldown_seconds' => 30,
@@ -66,8 +66,8 @@ class IotFilamentWorkflowTest extends TestCase
 
         /** Assert database stores SHA-256 hash and token prefix rather than plaintext. */
         $created = IotDevice::query()
-            ->where('company_id', $tokoMaju->getKey())
-            ->where('device_code', 'ESP32-KASIR-02')
+            ->where('company_id', $sinergiKarya->getKey())
+            ->where('device_code', 'ESP32-LANTAI-02')
             ->firstOrFail();
 
         $this->assertSame(64, strlen($created->api_token_hash));
@@ -80,25 +80,25 @@ class IotFilamentWorkflowTest extends TestCase
      */
     public function test_rotate_token_and_simulate_tap_actions_work_on_iot_device_resource(): void
     {
-        /** Arrange seeded Toko Maju device and EMP-001 employee. */
+        /** Arrange seeded PT Sinergi Karya device and EMP-001 employee. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
         $device = IotDevice::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
-            ->where('device_code', 'ESP32-PUSAT-01')
+            ->where('company_id', $sinergiKarya->getKey())
+            ->where('device_code', 'ESP32-SINERGI-01')
             ->firstOrFail();
         $employee = Employee::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('employee_code', 'EMP-001')
             ->firstOrFail();
 
         $oldHash = $device->api_token_hash;
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Act 1: Rotate API token via Table Action. */
         Livewire::test(ListIotDevices::class)
@@ -122,7 +122,7 @@ class IotFilamentWorkflowTest extends TestCase
 
         /** Assert both hr_attendances and iot_attendance_logs were created for the simulated tap. */
         $attendance = Attendance::query()
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('employee_id', $employee->getKey())
             ->whereDate('attendance_date', $simulatedDate->toDateString())
             ->firstOrFail();
@@ -131,7 +131,7 @@ class IotFilamentWorkflowTest extends TestCase
         $this->assertSame($device->getKey(), $attendance->iot_device_id);
 
         $log = IotAttendanceLog::query()
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('iot_device_id', $device->getKey())
             ->where('attendance_id', $attendance->getKey())
             ->firstOrFail();
@@ -145,30 +145,30 @@ class IotFilamentWorkflowTest extends TestCase
      */
     public function test_bind_employee_action_visibility_and_updates_employee_rfid_uid(): void
     {
-        /** Arrange seeded Toko Maju with one processed log, one unregistered log, and EMP-002. */
+        /** Arrange seeded PT Sinergi Karya with one processed log, one unregistered log, and EMP-002. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
 
         $processedLog = IotAttendanceLog::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('status', IotLogStatus::Processed->value)
             ->firstOrFail();
 
         $unregisteredLog = IotAttendanceLog::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('status', IotLogStatus::UnregisteredUid->value)
             ->firstOrFail();
 
         $empTwo = Employee::query()->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('employee_code', 'EMP-002')
             ->firstOrFail();
 
-        $this->actingAs($owner1);
+        $this->actingAs($officeOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($sinergiKarya, isQuiet: true);
 
         /** Assert action is hidden on processed logs, visible on unregistered logs, and updates rfid_uid. */
         Livewire::test(ListIotAttendanceLogs::class)

@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -25,17 +26,26 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
 use Modules\Accounting\Enums\AccountType;
 use Modules\Accounting\Models\Account;
+use Modules\Core\Models\Branch;
+use Modules\Core\Models\Contact;
+use Modules\Core\Models\ProductVariant;
+use Modules\Platform\Enums\MidtransCoreChannel;
+use Modules\Platform\Services\PaymentGatewayResolver;
+use Modules\Transaction\Enums\KitchenStatus;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
+use Modules\Transaction\Enums\PaymentGatewayMode;
 use Modules\Transaction\Enums\PaymentMethod;
 use Modules\Transaction\Enums\PaymentStatus;
 use Modules\Transaction\Enums\PaymentTransactionStatus;
+use Modules\Transaction\Filament\Resources\OrderResource\Pages\CreateOrder;
 use Modules\Transaction\Filament\Resources\OrderResource\Pages\ListOrders;
 use Modules\Transaction\Filament\Resources\OrderResource\Pages\ViewOrder;
 use Modules\Transaction\Filament\Resources\OrderResource\RelationManagers\OrderItemsRelationManager;
@@ -43,9 +53,15 @@ use Modules\Transaction\Filament\Resources\OrderResource\RelationManagers\OrderL
 use Modules\Transaction\Filament\Resources\OrderResource\RelationManagers\OrderPaymentsRelationManager;
 use Modules\Transaction\Filament\Resources\OrderResource\RelationManagers\OrderStagesRelationManager;
 use Modules\Transaction\Models\Order;
+use Modules\Transaction\Models\OrderItem;
+use Modules\Transaction\Models\Payment;
+use Modules\Transaction\Services\MidtransPaymentGeneratorService;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
+use Modules\Web\Livewire\PublicOrderPaymentPage;
 use Modules\Transaction\Services\OrderStageService;
+use Modules\Transaction\Support\OrderUiContext;
+use RuntimeException;
 use UnitEnum;
 
 /**
@@ -59,12 +75,17 @@ class OrderResource extends Resource
     protected static ?string $model = Order::class;
 
     /**
+     * Preserve the stable /orders route slug across dynamic navigation and plural labels.
+     */
+    protected static ?string $slug = 'orders';
+
+    /**
      * The sidebar navigation icon for this resource.
      */
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingBag;
 
     /**
-     * The navigation label displayed in the tenant sidebar.
+     * The fallback navigation label displayed in the tenant sidebar.
      */
     protected static ?string $navigationLabel = 'Pesanan & Transaksi';
 
@@ -74,11 +95,65 @@ class OrderResource extends Resource
     protected static string|UnitEnum|null $navigationGroup = 'Transaksi & POS';
 
     /**
-     * Orders are created via PosCashierPage or transaction services rather than raw CRUD forms.
+     * Sort order inside the Transaksi & POS navigation group.
+     */
+    protected static ?int $navigationSort = 1;
+
+    /**
+     * Resolve the context-aware sidebar navigation group for the active tenant.
+     */
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        $tenant = static::resolveTenantCompany();
+
+        return $tenant instanceof Company
+            ? OrderUiContext::getTransactionNavigationGroup($tenant)
+            : static::$navigationGroup;
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation label for the active tenant.
+     */
+    public static function getNavigationLabel(): string
+    {
+        $tenant = static::resolveTenantCompany();
+
+        return $tenant instanceof Company
+            ? OrderUiContext::getNavigationLabel($tenant)
+            : (static::$navigationLabel ?? 'Pesanan & Transaksi');
+    }
+
+    /**
+     * Resolve the context-aware plural resource title for the active tenant.
+     */
+    public static function getPluralModelLabel(): string
+    {
+        return static::getNavigationLabel();
+    }
+
+    /**
+     * Eager load relations needed for context-aware UI gating without N+1 queries.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()
+            ->with([
+                'company',
+                'branch',
+                'contact',
+                'posShift',
+                'posTable',
+                'stages',
+                'items.variant.product',
+            ]);
+    }
+
+    /**
+     * Allow all tenants (especially non-POS businesses) to create invoice or transaction orders.
      */
     public static function canCreate(): bool
     {
-        return false;
+        return parent::canCreate();
     }
 
     /**
@@ -98,6 +173,111 @@ class OrderResource extends Resource
     }
 
     /**
+     * Define the invoice and order creation form with invoice as the default channel for non-POS compatibility.
+     */
+    public static function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Section::make('Informasi Tagihan & Pesanan')
+                    ->columns(2)
+                    ->schema([
+                        Select::make('branch_id')
+                            ->label('Cabang')
+                            ->required()
+                            ->searchable()
+                            ->preload()
+                            ->default(static fn (): ?int => Branch::query()
+                                ->orderByDesc('is_main')
+                                ->orderBy('id')
+                                ->value('id'))
+                            ->options(static fn (): array => Branch::query()
+                                ->orderByDesc('is_main')
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all()),
+                        Select::make('contact_id')
+                            ->label('Pelanggan / Penghuni / Member')
+                            ->nullable()
+                            ->searchable()
+                            ->preload()
+                            ->placeholder('Walk-in / Umum')
+                            ->options(static fn (): array => Contact::query()
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all()),
+                        Select::make('channel')
+                            ->label('Kanal')
+                            ->required()
+                            ->default(OrderChannel::Invoice->value)
+                            ->options(static function (): array {
+                                $tenant = static::resolveTenantCompany();
+
+                                return $tenant instanceof Company
+                                    ? OrderUiContext::getAllowedChannels($tenant)
+                                    : OrderUiContext::defaultChannelOptions();
+                            }),
+                        DatePicker::make('due_date')
+                            ->label('Jatuh Tempo')
+                            ->nullable()
+                            ->default(static fn () => now()->addDays(7)->toDateString()),
+                        TextInput::make('voucher_code')
+                            ->label('Kode Voucher')
+                            ->nullable()
+                            ->maxLength(64),
+                        Textarea::make('notes')
+                            ->label('Catatan Tagihan')
+                            ->rows(2)
+                            ->nullable()
+                            ->columnSpanFull(),
+                    ]),
+                Section::make('Item Tagihan / Pesanan')
+                    ->schema([
+                        Repeater::make('items')
+                            ->label('Daftar Item')
+                            ->required()
+                            ->minItems(1)
+                            ->defaultItems(1)
+                            ->columns(3)
+                            ->schema([
+                                Select::make('product_variant_id')
+                                    ->label('Produk / Layanan')
+                                    ->required()
+                                    ->searchable()
+                                    ->options(static fn (): array => ProductVariant::query()
+                                        ->with('product')
+                                        ->where('is_active', true)
+                                        ->orderBy('id')
+                                        ->get()
+                                        ->mapWithKeys(static function (ProductVariant $variant): array {
+                                            $productName = trim((string) ($variant->product?->name ?? ''));
+                                            $variantName = trim((string) $variant->name);
+                                            $label = $productName !== '' && $variantName !== ''
+                                                ? "{$productName} - {$variantName}"
+                                                : ($productName !== '' ? $productName : $variantName);
+                                            $price = number_format((float) $variant->selling_price, 0, ',', '.');
+
+                                            return [
+                                                $variant->getKey() => "{$label} (Rp {$price})",
+                                            ];
+                                        })
+                                        ->all()),
+                                TextInput::make('qty')
+                                    ->label('Jumlah')
+                                    ->numeric()
+                                    ->required()
+                                    ->default('1.00')
+                                    ->minValue(0.01),
+                                TextInput::make('notes')
+                                    ->label('Catatan Item')
+                                    ->nullable()
+                                    ->maxLength(255),
+                            ]),
+                    ]),
+            ]);
+    }
+
+    /**
      * Define the read-only detail infolist schema for viewing an order.
      */
     public static function infolist(Schema $schema): Schema
@@ -113,14 +293,14 @@ class OrderResource extends Resource
                         TextEntry::make('channel')
                             ->label('Kanal')
                             ->badge()
-                            ->formatStateUsing(static fn (OrderChannel $state): string => static::formatChannelLabel($state))
+                            ->formatStateUsing(static fn (OrderChannel $state): string => OrderUiContext::formatChannelLabel($state))
                             ->color(static fn (OrderChannel $state): string => static::channelColor($state)),
                         TextEntry::make('branch.name')
                             ->label('Cabang'),
                         TextEntry::make('order_status')
                             ->label('Status Pesanan')
                             ->badge()
-                            ->formatStateUsing(static fn (OrderStatus $state): string => ucfirst($state->value))
+                            ->formatStateUsing(static fn (OrderStatus $state): string => OrderUiContext::formatOrderStatusLabel($state))
                             ->color(static fn (OrderStatus $state): string => static::orderStatusColor($state)),
                         TextEntry::make('payment_status')
                             ->label('Status Pembayaran')
@@ -130,16 +310,42 @@ class OrderResource extends Resource
                         TextEntry::make('contact.name')
                             ->label('Pelanggan')
                             ->placeholder('Walk-in'),
+                        TextEntry::make('posShift.id')
+                            ->label('Shift Kasir')
+                            ->formatStateUsing(static fn (?int $state, Order $record): string => $record->posShift !== null
+                                ? '#'.$record->posShift->getKey().' ('.$record->posShift->opened_at?->format('d M Y H:i').')'
+                                : '-')
+                            ->visible(static fn (Order $record): bool => static::isPosUiVisibleForRecord($record)),
                         TextEntry::make('posTable.table_number')
-                            ->label('Meja')
-                            ->placeholder('-'),
+                            ->label('Meja QR')
+                            ->placeholder('-')
+                            ->visible(static fn (Order $record): bool => static::isQrOrderUiVisibleForRecord($record)),
+                        TextEntry::make('kitchen_status_summary')
+                            ->label('Status Dapur')
+                            ->badge()
+                            ->state(static fn (Order $record): ?string => static::resolveKitchenStatusSummary($record))
+                            ->placeholder('-')
+                            ->visible(static fn (Order $record): bool => static::isQrOrderUiVisibleForRecord($record)),
+                        TextEntry::make('latest_laundry_stage')
+                            ->label('Tahap Laundry')
+                            ->badge()
+                            ->state(static fn (Order $record): ?string => $record->stages->sortByDesc('id')->first()?->stage_name)
+                            ->placeholder('-')
+                            ->visible(static fn (Order $record): bool => static::isLaundryUiVisibleForRecord($record)),
                         TextEntry::make('rack_location')
                             ->label('Lokasi Rak')
-                            ->placeholder('-'),
+                            ->placeholder('-')
+                            ->visible(static fn (Order $record): bool => static::isLaundryUiVisibleForRecord($record)),
                         TextEntry::make('estimated_ready_at')
                             ->label('Estimasi Selesai')
                             ->dateTime()
-                            ->placeholder('-'),
+                            ->placeholder('-')
+                            ->visible(static fn (Order $record): bool => static::isLaundryUiVisibleForRecord($record)),
+                        TextEntry::make('picked_up_at')
+                            ->label('Diambil Pada')
+                            ->dateTime()
+                            ->placeholder('-')
+                            ->visible(static fn (Order $record): bool => static::isLaundryUiVisibleForRecord($record)),
                         TextEntry::make('notes')
                             ->label('Catatan')
                             ->placeholder('-')
@@ -166,7 +372,7 @@ class OrderResource extends Resource
     }
 
     /**
-     * Define the listing table schema, filters, and workflow actions for orders.
+     * Define the listing table schema, context-aware columns, filters, and workflow actions for orders.
      */
     public static function table(Table $table): Table
     {
@@ -181,7 +387,7 @@ class OrderResource extends Resource
                 TextColumn::make('channel')
                     ->label('Kanal')
                     ->badge()
-                    ->formatStateUsing(static fn (OrderChannel $state): string => static::formatChannelLabel($state))
+                    ->formatStateUsing(static fn (OrderChannel $state): string => OrderUiContext::formatChannelLabel($state))
                     ->color(static fn (OrderChannel $state): string => static::channelColor($state)),
                 TextColumn::make('branch.name')
                     ->label('Cabang')
@@ -190,10 +396,54 @@ class OrderResource extends Resource
                     ->label('Pelanggan')
                     ->placeholder('Walk-in')
                     ->searchable(),
+                TextColumn::make('pos_shift_id')
+                    ->label('Shift Kasir')
+                    ->formatStateUsing(static fn (?int $state): string => $state !== null ? '#'.$state : '-')
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUsePos()),
+                TextColumn::make('posTable.table_number')
+                    ->label('Meja QR')
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUseQrOrder()),
+                TextColumn::make('kitchen_status_summary')
+                    ->label('Status Dapur')
+                    ->badge()
+                    ->state(static fn (Order $record): ?string => static::resolveKitchenStatusSummary($record))
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUseQrOrder()),
+                TextColumn::make('latest_stage')
+                    ->label('Tahap Laundry')
+                    ->badge()
+                    ->state(static fn (Order $record): ?string => $record->channel === OrderChannel::Laundry
+                        ? $record->stages->sortByDesc('id')->first()?->stage_name
+                        : null)
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUseLaundry()),
+                TextColumn::make('rack_location')
+                    ->label('Lokasi Rak')
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUseLaundry()),
+                TextColumn::make('estimated_ready_at')
+                    ->label('Estimasi Selesai')
+                    ->dateTime()
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUseLaundry()),
+                TextColumn::make('picked_up_at')
+                    ->label('Diambil Pada')
+                    ->dateTime()
+                    ->placeholder('-')
+                    ->toggleable()
+                    ->visible(static fn (): bool => static::canTenantUseLaundry()),
                 TextColumn::make('order_status')
                     ->label('Status Pesanan')
                     ->badge()
-                    ->formatStateUsing(static fn (OrderStatus $state): string => ucfirst($state->value))
+                    ->formatStateUsing(static fn (OrderStatus $state): string => OrderUiContext::formatOrderStatusLabel($state))
                     ->color(static fn (OrderStatus $state): string => static::orderStatusColor($state)),
                 TextColumn::make('payment_status')
                     ->label('Pembayaran')
@@ -212,14 +462,22 @@ class OrderResource extends Resource
             ->filters([
                 SelectFilter::make('channel')
                     ->label('Kanal')
-                    ->options(collect(OrderChannel::cases())->mapWithKeys(
-                        static fn (OrderChannel $channel): array => [$channel->value => static::formatChannelLabel($channel)],
-                    )->all()),
+                    ->options(static function (): array {
+                        $tenant = static::resolveTenantCompany();
+
+                        return $tenant instanceof Company
+                            ? OrderUiContext::getAllowedChannels($tenant)
+                            : OrderUiContext::defaultChannelOptions();
+                    }),
                 SelectFilter::make('order_status')
                     ->label('Status Pesanan')
-                    ->options(collect(OrderStatus::cases())->mapWithKeys(
-                        static fn (OrderStatus $status): array => [$status->value => ucfirst($status->value)],
-                    )->all()),
+                    ->options(static function (): array {
+                        $tenant = static::resolveTenantCompany();
+
+                        return $tenant instanceof Company
+                            ? OrderUiContext::getAllowedOrderStatuses($tenant)
+                            : OrderUiContext::defaultOrderStatusOptions();
+                    }),
                 SelectFilter::make('payment_status')
                     ->label('Status Pembayaran')
                     ->options(collect(PaymentStatus::cases())->mapWithKeys(
@@ -333,22 +591,226 @@ class OrderResource extends Resource
                         $action->halt();
                     }
                 }),
+            Action::make('createMidtransPayment')
+                ->label('Buat Pembayaran Online (Midtrans BYOG)')
+                ->icon(Heroicon::OutlinedQrCode)
+                ->color('primary')
+                ->visible(static function (Order $record): bool {
+                    if ($record->order_status === OrderStatus::Cancelled
+                        || ! in_array($record->payment_status, [PaymentStatus::Unpaid, PaymentStatus::Partial], true)) {
+                        return false;
+                    }
+
+                    $company = static::resolveRecordCompany($record);
+
+                    return $company instanceof Company
+                        && app(MidtransPaymentGeneratorService::class)->isAvailableForCompany($company);
+                })
+                ->schema([
+                    Select::make('channel_type')
+                        ->label('Channel Pembayaran')
+                        ->required()
+                        ->default(static fn (Order $record): string => static::resolveDefaultOnlineChannel($record))
+                        ->options(static fn (Order $record): array => static::resolveOnlineChannelOptions($record)),
+                    TextInput::make('amount')
+                        ->label('Nominal Tagihan')
+                        ->numeric()
+                        ->required()
+                        ->minValue(1)
+                        ->prefix('IDR')
+                        ->default(static fn (Order $record): string => static::resolveRemainingBalance($record)),
+                ])
+                ->action(function (Order $record, array $data, Action $action): void {
+                    $generator = app(MidtransPaymentGeneratorService::class);
+                    $channelType = (string) ($data['channel_type'] ?? 'snap');
+                    $amount = (string) ($data['amount'] ?? '');
+
+                    try {
+                        $isSnapSelection = $channelType === 'snap' || str_starts_with($channelType, 'snap:') || $channelType === 'gopay';
+                        $snapChannelSlug = match (true) {
+                            str_starts_with($channelType, 'snap:') => substr($channelType, 5),
+                            $channelType === 'gopay' => MidtransCoreChannel::Gopay->value,
+                            default => null,
+                        };
+
+                        $payment = match (true) {
+                            $isSnapSelection => $generator->generateSnapPayment($record, $amount, $snapChannelSlug),
+                            $channelType === 'qris' => $generator->generateQrisPayment($record, $amount),
+                            default => $generator->generateVirtualAccountPayment(
+                                $record,
+                                MidtransCoreChannel::from($channelType),
+                                $amount,
+                            ),
+                        };
+
+                        $formattedAmount = 'Rp '.number_format((float) $payment->amount, 0, ',', '.');
+
+                        if ($channelType === 'qris') {
+                            $expiryLabel = $payment->expires_at?->format('d M Y H:i') ?? '-';
+                            $notification = Notification::make()
+                                ->title("QRIS Midtrans siap ({$formattedAmount})")
+                                ->body("Referensi: {$payment->gateway_reference} | Berlaku hingga: {$expiryLabel} | QRIS: {$payment->qris_string}")
+                                ->success()
+                                ->persistent();
+
+                            if ($payment->payment_url !== null && $payment->payment_url !== '') {
+                                $notification->actions([
+                                    Action::make('openQrCode')
+                                        ->label('Buka Gambar QRIS')
+                                        ->url($payment->payment_url, shouldOpenInNewTab: true),
+                                ]);
+                            }
+
+                            $notification->send();
+
+                            return;
+                        }
+
+                        if (! $isSnapSelection) {
+                            $expiryLabel = $payment->expires_at?->format('d M Y H:i') ?? '-';
+                            $bankLabel = strtoupper((string) ($payment->va_bank ?? 'VA'));
+
+                            Notification::make()
+                                ->title("{$bankLabel} Virtual Account siap ({$formattedAmount})")
+                                ->body("No. VA: {$payment->va_number} | Referensi: {$payment->gateway_reference} | Berlaku hingga: {$expiryLabel}")
+                                ->success()
+                                ->persistent()
+                                ->send();
+
+                            return;
+                        }
+
+                        $notification = Notification::make()
+                            ->title("Tautan Midtrans Snap siap ({$formattedAmount})")
+                            ->body("Referensi: {$payment->gateway_reference} | Link: {$payment->payment_url}")
+                            ->success()
+                            ->persistent();
+
+                        if ($payment->payment_url !== null && $payment->payment_url !== '') {
+                            $notification->actions([
+                                Action::make('openSnapLink')
+                                    ->label('Buka Halaman Bayar')
+                                    ->url($payment->payment_url, shouldOpenInNewTab: true),
+                            ]);
+                        }
+
+                        $notification->send();
+                    } catch (DomainException|InvalidArgumentException|RuntimeException $exception) {
+                        Notification::make()
+                            ->title($exception->getMessage())
+                            ->danger()
+                            ->send();
+
+                        $action->halt();
+                    }
+                }),
+            Action::make('syncMidtransStatus')
+                ->label('Cek Status Midtrans')
+                ->icon(Heroicon::OutlinedArrowPath)
+                ->color('info')
+                ->visible(static fn (Order $record): bool => $record->order_status !== OrderStatus::Cancelled
+                    && $record->payments()
+                        ->where('gateway_mode', PaymentGatewayMode::OwnMidtrans->value)
+                        ->where('status', PaymentTransactionStatus::Pending->value)
+                        ->exists())
+                ->action(function (Order $record, Action $action): void {
+                    $pendingPayment = Payment::query()
+                        ->withoutGlobalScope('company')
+                        ->where('company_id', $record->company_id)
+                        ->where('order_id', $record->getKey())
+                        ->where('gateway_mode', PaymentGatewayMode::OwnMidtrans->value)
+                        ->where('status', PaymentTransactionStatus::Pending->value)
+                        ->latest('id')
+                        ->first();
+
+                    if (! $pendingPayment instanceof Payment) {
+                        Notification::make()
+                            ->title('Tidak ada pembayaran Midtrans pending untuk disinkronkan.')
+                            ->info()
+                            ->send();
+
+                        return;
+                    }
+
+                    try {
+                        $syncedPayment = app(OrderPaymentService::class)->syncPaymentStatusFromMidtrans($pendingPayment);
+                        $record->refresh();
+
+                        if ($syncedPayment->status === PaymentTransactionStatus::Paid || $record->payment_status === PaymentStatus::Paid) {
+                            Notification::make()
+                                ->title("Pembayaran order {$record->order_number} berhasil dikonfirmasi (Lunas).")
+                                ->success()
+                                ->send();
+
+                            return;
+                        }
+
+                        if ($syncedPayment->status === PaymentTransactionStatus::Failed) {
+                            Notification::make()
+                                ->title("Pembayaran order {$record->order_number} kedaluwarsa atau dibatalkan di Midtrans.")
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
+
+                        Notification::make()
+                            ->title("Order {$record->order_number} masih menunggu pembayaran di Midtrans.")
+                            ->info()
+                            ->send();
+                    } catch (DomainException|InvalidArgumentException|RuntimeException $exception) {
+                        Notification::make()
+                            ->title($exception->getMessage())
+                            ->danger()
+                            ->send();
+
+                        $action->halt();
+                    }
+                }),
+            Action::make('copyPaymentLink')
+                ->label('Salin Link Bayar & Konfirmasi')
+                ->icon(Heroicon::OutlinedLink)
+                ->color('gray')
+                ->visible(static fn (Order $record): bool => $record->order_status !== OrderStatus::Cancelled
+                    && in_array($record->payment_status, [PaymentStatus::Unpaid, PaymentStatus::Partial], true))
+                ->modalHeading(static fn (Order $record): string => 'Link Pembayaran • '.$record->order_number)
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Tutup')
+                ->modalContent(static function (Order $record): View {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    $remaining = static::resolveRemainingBalance($record);
+
+                    return view('transaction::filament.partials.order-pay-link-modal', [
+                        'orderNumber' => $record->order_number,
+                        'formattedRemaining' => 'Rp '.number_format((float) $remaining, 0, ',', '.'),
+                        'payUrl' => PublicOrderPaymentPage::getUrl([
+                            'companySlug' => $companySlug,
+                            'orderNumber' => $record->order_number,
+                        ], panel: 'pay'),
+                    ]);
+                }),
             Action::make('updateStage')
                 ->label('Update Tahapan Pengerjaan')
                 ->icon(Heroicon::OutlinedClipboardDocumentCheck)
                 ->color('info')
-                ->visible(static fn (Order $record): bool => $record->order_status !== OrderStatus::Cancelled)
+                ->visible(static function (Order $record): bool {
+                    if ($record->order_status === OrderStatus::Cancelled) {
+                        return false;
+                    }
+
+                    $company = static::resolveRecordCompany($record);
+
+                    return $company instanceof Company && OrderUiContext::canMutateWorkStagesInOrderResource($company, $record);
+                })
                 ->schema([
                     TextInput::make('stage_name')
                         ->label('Nama Tahapan')
                         ->required()
                         ->maxLength(64)
-                        ->placeholder('Misal: Dicuci / Disetrika / Siap Diambil'),
-                    TextInput::make('rack_location')
-                        ->label('Lokasi Rak')
-                        ->nullable()
-                        ->maxLength(64)
-                        ->default(static fn (Order $record): ?string => $record->rack_location),
+                        ->placeholder('Misal: Survei Lokasi / Pengerjaan / Selesai'),
                     Textarea::make('notes')
                         ->label('Catatan Tahapan')
                         ->rows(2)
@@ -364,7 +826,6 @@ class OrderResource extends Resource
                             stageName: (string) $data['stage_name'],
                             notes: $data['notes'] ?? null,
                             actor: $user,
-                            rackLocation: $data['rack_location'] ?? null,
                         );
 
                         Notification::make()
@@ -447,8 +908,56 @@ class OrderResource extends Resource
     {
         return [
             'index' => ListOrders::route('/'),
+            'create' => CreateOrder::route('/create'),
             'view' => ViewOrder::route('/{record}'),
         ];
+    }
+
+    /**
+     * Resolve selectable Direct-to-Channel Snap payment channels based on tenant BYOG configuration.
+     *
+     * @return array<string, string>
+     */
+    private static function resolveOnlineChannelOptions(Order $record): array
+    {
+        $company = $record->company ?? Company::query()->find($record->company_id);
+
+        if (! $company instanceof Company) {
+            return [];
+        }
+
+        $byogConfig = app(PaymentGatewayResolver::class)->resolveTenantByogConfig($company);
+
+        if (! $byogConfig['is_own_midtrans']) {
+            return [];
+        }
+
+        $enabledChannels = $byogConfig['enabled_channels'];
+        $options = [
+            'snap' => 'Semua Metode (Direct Midtrans Snap)',
+        ];
+
+        foreach (MidtransCoreChannel::cases() as $channel) {
+            if (in_array($channel->value, $enabledChannels, true)) {
+                $options['snap:'.$channel->value] = $channel->label();
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * Resolve the default online channel slug for the order payment modal from tenant BYOG preferences.
+     */
+    private static function resolveDefaultOnlineChannel(Order $record): string
+    {
+        $options = static::resolveOnlineChannelOptions($record);
+
+        if (array_key_exists('snap', $options)) {
+            return 'snap';
+        }
+
+        return (string) (array_key_first($options) ?? 'snap');
     }
 
     /**
@@ -472,18 +981,121 @@ class OrderResource extends Resource
     }
 
     /**
-     * Format OrderChannel enum values into concise display labels.
+     * Resolve the active Filament tenant company when available.
      */
-    private static function formatChannelLabel(OrderChannel $channel): string
+    private static function resolveTenantCompany(): ?Company
     {
-        return match ($channel) {
-            OrderChannel::Pos => 'POS',
-            OrderChannel::QrOrder => 'QR Order',
-            OrderChannel::Web => 'Web',
-            OrderChannel::Invoice => 'Invoice',
-            OrderChannel::Membership => 'Membership',
-            OrderChannel::Laundry => 'Laundry',
-        };
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company ? $tenant : null;
+    }
+
+    /**
+     * Resolve the owning company for the given order record, preferring the active tenant instance.
+     */
+    private static function resolveRecordCompany(Order $record): ?Company
+    {
+        $tenant = static::resolveTenantCompany();
+
+        if ($tenant instanceof Company && (int) $tenant->getKey() === (int) $record->company_id) {
+            return $tenant;
+        }
+
+        return $record->company ?? Company::query()->find($record->company_id);
+    }
+
+    /**
+     * Determine whether the active tenant has the POS module enabled.
+     */
+    private static function canTenantUsePos(): bool
+    {
+        $tenant = static::resolveTenantCompany();
+
+        return $tenant instanceof Company && OrderUiContext::canUsePos($tenant);
+    }
+
+    /**
+     * Determine whether the active tenant has the Laundry module enabled.
+     */
+    private static function canTenantUseLaundry(): bool
+    {
+        $tenant = static::resolveTenantCompany();
+
+        return $tenant instanceof Company && OrderUiContext::canUseLaundry($tenant);
+    }
+
+    /**
+     * Determine whether the active tenant has the QR Order module enabled.
+     */
+    private static function canTenantUseQrOrder(): bool
+    {
+        $tenant = static::resolveTenantCompany();
+
+        return $tenant instanceof Company && OrderUiContext::canUseQrOrder($tenant);
+    }
+
+    /**
+     * Determine whether POS-specific detail fields should be visible for the given order record.
+     */
+    private static function isPosUiVisibleForRecord(Order $record): bool
+    {
+        $company = static::resolveRecordCompany($record);
+
+        return $company instanceof Company
+            && OrderUiContext::canUsePos($company)
+            && $record->channel === OrderChannel::Pos;
+    }
+
+    /**
+     * Determine whether Laundry-specific detail fields should be visible for the given order record.
+     */
+    private static function isLaundryUiVisibleForRecord(Order $record): bool
+    {
+        $company = static::resolveRecordCompany($record);
+
+        return $company instanceof Company
+            && OrderUiContext::canUseLaundry($company)
+            && $record->channel === OrderChannel::Laundry;
+    }
+
+    /**
+     * Determine whether QR Order-specific detail fields should be visible for the given order record.
+     */
+    private static function isQrOrderUiVisibleForRecord(Order $record): bool
+    {
+        $company = static::resolveRecordCompany($record);
+
+        return $company instanceof Company
+            && OrderUiContext::canUseQrOrder($company)
+            && $record->channel === OrderChannel::QrOrder;
+    }
+
+    /**
+     * Summarize the kitchen preparation status from an order's line items for QR Order displays.
+     */
+    private static function resolveKitchenStatusSummary(Order $record): ?string
+    {
+        if ($record->channel !== OrderChannel::QrOrder) {
+            return null;
+        }
+
+        $statuses = $record->items
+            ->map(static fn (OrderItem $item): ?KitchenStatus => $item->kitchen_status)
+            ->filter(static fn (?KitchenStatus $status): bool => $status !== null);
+
+        if ($statuses->isEmpty()) {
+            return null;
+        }
+
+        if ($statuses->contains(KitchenStatus::Cooking)) {
+            return 'Cooking';
+        }
+
+        if ($statuses->contains(KitchenStatus::Queued)) {
+            return 'Queued';
+        }
+
+        return 'Done';
     }
 
     /**
@@ -508,7 +1120,7 @@ class OrderResource extends Resource
         return match ($status) {
             OrderStatus::Draft => 'gray',
             OrderStatus::Pending => 'warning',
-            OrderStatus::Cooking, OrderStatus::Served => 'info',
+            OrderStatus::Processing, OrderStatus::Cooking, OrderStatus::Served => 'info',
             OrderStatus::Completed => 'success',
             OrderStatus::Cancelled => 'danger',
         };

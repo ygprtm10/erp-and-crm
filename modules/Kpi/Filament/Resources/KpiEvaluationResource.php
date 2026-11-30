@@ -65,10 +65,10 @@ class KpiEvaluationResource extends Resource
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'KPI & Performa';
+    protected static string|UnitEnum|null $navigationGroup = 'KPI Karyawan';
 
     /**
-     * Sort order inside the KPI & Performa navigation group.
+     * Sort order inside the KPI Karyawan navigation group.
      */
     protected static ?int $navigationSort = 5;
 

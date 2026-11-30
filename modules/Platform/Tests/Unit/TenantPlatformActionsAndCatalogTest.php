@@ -12,16 +12,15 @@ use InvalidArgumentException;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Actions\UpdateCompanySettingsAction;
 use Modules\Platform\Enums\CompanyModuleStatus;
+use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
-use Modules\Platform\Filament\Tenant\Pages\WalletOverviewPage;
 use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Services\TenantModuleCatalogService;
-use Modules\Platform\Services\WalletLedgerService;
 use Tests\TestCase;
 
 /**
- * Unit tests verifying tenant settings updates, module catalog formatting, and wallet page visibility.
+ * Unit tests verifying tenant BYOG settings updates and module catalog formatting.
  */
 class TenantPlatformActionsAndCatalogTest extends TestCase
 {
@@ -38,7 +37,7 @@ class TenantPlatformActionsAndCatalogTest extends TestCase
     }
 
     /**
-     * Ensure UpdateCompanySettingsAction updates only the target company and encrypts secrets at rest.
+     * Ensure UpdateCompanySettingsAction updates only the target company, saves BYOG preferences, and encrypts secrets at rest.
      */
     public function test_update_company_settings_encrypts_secrets_and_isolates_tenants(): void
     {
@@ -54,7 +53,7 @@ class TenantPlatformActionsAndCatalogTest extends TestCase
 
         Filament::setTenant($companyB, isQuiet: true);
 
-        /** Act by updating Company A to own_midtrans mode with encrypted credentials. */
+        /** Act by updating Company A to own_midtrans mode with encrypted credentials and BYOG preferences. */
         $updated = app(UpdateCompanySettingsAction::class)->execute($companyA, [
             'currency' => 'idr',
             'tax_rate' => '11',
@@ -66,6 +65,7 @@ class TenantPlatformActionsAndCatalogTest extends TestCase
             'midtrans_merchant_id' => 'M-123',
             'midtrans_server_key' => 'Mid-server-secret',
             'midtrans_client_key' => 'Mid-client-public',
+            'midtrans_enabled_core_channels' => [MidtransCoreChannel::Qris->value, MidtransCoreChannel::BcaVa->value],
         ]);
 
         $rawRow = DB::table('company_settings')->where('id', $updated->getKey())->first();
@@ -75,6 +75,7 @@ class TenantPlatformActionsAndCatalogTest extends TestCase
         $this->assertSame('IDR', $updated->currency);
         $this->assertSame('11.00', $updated->tax_rate);
         $this->assertSame(PaymentGatewayMode::OwnMidtrans, $updated->payment_gateway_mode);
+        $this->assertSame(['qris', 'bca_va'], $updated->midtrans_enabled_core_channels);
         $this->assertNotSame('Mid-server-secret', $rawRow->midtrans_server_key);
         $this->assertNotSame('fonnte-secret-token', $rawRow->fonnte_token);
         $this->assertSame('Mid-server-secret', $updated->midtrans_server_key);
@@ -137,40 +138,5 @@ class TenantPlatformActionsAndCatalogTest extends TestCase
         $this->assertSame('Expired', $ownedBySlug['laundry']['status_label']);
         $this->assertSame('danger', $ownedBySlug['laundry']['status_color']);
         $this->assertNotNull($qrOrder->getKey());
-    }
-
-    /**
-     * Ensure WalletOverviewPage::canAccess enforces platform_midtrans or positive wallet balance rules.
-     */
-    public function test_wallet_overview_page_can_access_depends_on_gateway_mode_and_balance(): void
-    {
-        /** Assert no tenant denies access. */
-        Filament::setTenant(null);
-        $this->assertFalse(WalletOverviewPage::canAccess());
-
-        /** Arrange platform_midtrans tenant with zero balance -> allowed. */
-        $platformTenant = Company::factory()->create();
-        CompanySetting::query()->create([
-            'company_id' => $platformTenant->getKey(),
-            'payment_gateway_mode' => PaymentGatewayMode::PlatformMidtrans,
-        ]);
-
-        Filament::setTenant($platformTenant, isQuiet: true);
-        $this->assertTrue(WalletOverviewPage::canAccess());
-
-        /** Arrange own_midtrans tenant with zero balance -> denied, then funded -> allowed. */
-        $ownTenant = Company::factory()->create();
-        CompanySetting::query()->create([
-            'company_id' => $ownTenant->getKey(),
-            'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
-            'midtrans_server_key' => 'srv',
-            'midtrans_client_key' => 'cli',
-        ]);
-
-        Filament::setTenant($ownTenant, isQuiet: true);
-        $this->assertFalse(WalletOverviewPage::canAccess());
-
-        app(WalletLedgerService::class)->creditSale($ownTenant, '50000.0000', 'trx_payments', 1);
-        $this->assertTrue(WalletOverviewPage::canAccess());
     }
 }

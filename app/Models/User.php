@@ -68,7 +68,7 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     {
         return match ($panel->getId()) {
             'admin' => (bool) $this->is_super_admin,
-            'app' => true,
+            'app', 'pos' => true,
             default => false,
         };
     }

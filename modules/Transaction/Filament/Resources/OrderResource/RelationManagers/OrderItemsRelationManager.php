@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Modules\Transaction\Filament\Resources\OrderResource\RelationManagers;
 
+use App\Models\Company;
+use Filament\Facades\Filament;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Modules\Transaction\Enums\KitchenStatus;
+use Modules\Transaction\Enums\OrderChannel;
+use Modules\Transaction\Models\Order;
+use Modules\Transaction\Support\OrderUiContext;
 
 /**
  * Read-only relation manager displaying order line item snapshots on ViewOrder.
@@ -78,7 +83,24 @@ class OrderItemsRelationManager extends RelationManager
                     ->label('Status Dapur')
                     ->badge()
                     ->formatStateUsing(static fn (?KitchenStatus $state): string => $state !== null ? ucfirst($state->value) : '-')
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->visible(function (): bool {
+                        $ownerRecord = $this->getOwnerRecord();
+
+                        if (! $ownerRecord instanceof Order) {
+                            return false;
+                        }
+
+                        $company = Filament::getTenant();
+
+                        if (! $company instanceof Company || (int) $company->getKey() !== (int) $ownerRecord->company_id) {
+                            $company = $ownerRecord->company ?? Company::query()->find($ownerRecord->company_id);
+                        }
+
+                        return $company instanceof Company
+                            && OrderUiContext::canUseQrOrder($company)
+                            && $ownerRecord->channel === OrderChannel::QrOrder;
+                    }),
             ]);
     }
 }

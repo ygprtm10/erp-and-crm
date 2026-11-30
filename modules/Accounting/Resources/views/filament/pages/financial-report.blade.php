@@ -1,11 +1,11 @@
-<!-- Financial reports page displaying Trial Balance and Profit & Loss using native Filament 5 components -->
+<!-- Financial reports page displaying Trial Balance, Profit & Loss, Balance Sheet, and Cash Flow using native Filament 5 components -->
 <x-filament-panels::page>
     <!-- Date range filter form with native Section footer submit action -->
     <form id="report-period-form" wire:submit="applyFilters">
         {{ $this->form }}
     </form>
 
-    <!-- Native Filament tabs switching between Trial Balance and Profit & Loss -->
+    <!-- Native Filament tabs switching across all 4 accounting financial statements -->
     <x-filament::tabs label="Financial Report Views">
         <x-filament::tabs.item
             :active="$activeTab === 'trial_balance'"
@@ -21,6 +21,22 @@
             icon="heroicon-m-presentation-chart-line"
         >
             Laba Rugi (Profit &amp; Loss)
+        </x-filament::tabs.item>
+
+        <x-filament::tabs.item
+            :active="$activeTab === 'balance_sheet'"
+            wire:click="setActiveTab('balance_sheet')"
+            icon="heroicon-m-building-library"
+        >
+            Neraca (Balance Sheet)
+        </x-filament::tabs.item>
+
+        <x-filament::tabs.item
+            :active="$activeTab === 'cash_flow'"
+            wire:click="setActiveTab('cash_flow')"
+            icon="heroicon-m-banknotes"
+        >
+            Arus Kas (Cash Flow)
         </x-filament::tabs.item>
     </x-filament::tabs>
 
@@ -75,7 +91,7 @@
                 </div>
             @endif
         </x-filament::section>
-    @else
+    @elseif ($activeTab === 'profit_and_loss')
         <!-- Profit & Loss statement section -->
         <x-filament::section
             heading="Laporan Laba Rugi (Profit &amp; Loss)"
@@ -163,6 +179,282 @@
                 <x-filament::badge :color="$this->profitAndLossData['net_color']" class="tabular-nums whitespace-nowrap">
                     {{ $this->profitAndLossData['net_profit'] }}
                 </x-filament::badge>
+            </div>
+        </x-filament::section>
+    @elseif ($activeTab === 'balance_sheet')
+        <!-- Balance Sheet (Neraca) cumulative statement as of end_date -->
+        <x-filament::section
+            heading="Neraca (Balance Sheet)"
+            :description="'Posisi aset, kewajiban, dan ekuitas (termasuk laba berjalan) per ' . $this->balanceSheetData['as_of_label'] . '.'"
+        >
+            <x-slot name="afterHeader">
+                <x-filament::badge :color="$this->balanceSheetData['badge_color']">
+                    {{ $this->balanceSheetData['badge_label'] }}
+                </x-filament::badge>
+            </x-slot>
+
+            <!-- Assets group table -->
+            <div class="space-y-3">
+                <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Aset (Assets)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Code</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Account Name</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                            @forelse ($this->balanceSheetData['assets'] as $row)
+                                <tr class="text-gray-950 dark:text-white">
+                                    <td class="px-4 py-3 text-left font-mono text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{{ $row['code'] }}</td>
+                                    <td class="px-4 py-3 text-left">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['amount'] }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td class="px-4 py-3 text-left text-gray-600 dark:text-gray-400" colspan="3">
+                                        Belum ada saldo aset.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                                <td class="px-4 py-3 text-left" colspan="2">Total Aset</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->balanceSheetData['total_assets'] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Liabilities group table -->
+            <div class="mt-6 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Kewajiban (Liabilities)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Code</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Account Name</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                            @forelse ($this->balanceSheetData['liabilities'] as $row)
+                                <tr class="text-gray-950 dark:text-white">
+                                    <td class="px-4 py-3 text-left font-mono text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{{ $row['code'] }}</td>
+                                    <td class="px-4 py-3 text-left">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['amount'] }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td class="px-4 py-3 text-left text-gray-600 dark:text-gray-400" colspan="3">
+                                        Belum ada saldo kewajiban.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                                <td class="px-4 py-3 text-left" colspan="2">Total Kewajiban</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->balanceSheetData['total_liabilities'] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Equity & current period earnings group table -->
+            <div class="mt-6 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Ekuitas &amp; Laba Berjalan (Equity)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Code</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Account Name</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                            @foreach ($this->balanceSheetData['equity'] as $row)
+                                <tr class="text-gray-950 dark:text-white">
+                                    <td class="px-4 py-3 text-left font-mono text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{{ $row['code'] }}</td>
+                                    <td class="px-4 py-3 text-left">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['amount'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                                <td class="px-4 py-3 text-left" colspan="2">Total Ekuitas</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->balanceSheetData['total_equity'] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Accounting equation verification bar -->
+            <div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-filament::fieldset label="Total Aset">
+                    <p class="text-lg font-bold tabular-nums text-gray-950 dark:text-white">
+                        {{ $this->balanceSheetData['total_assets'] }}
+                    </p>
+                </x-filament::fieldset>
+
+                <x-filament::fieldset label="Total Kewajiban + Ekuitas">
+                    <p class="text-lg font-bold tabular-nums text-gray-950 dark:text-white">
+                        {{ $this->balanceSheetData['total_liabilities_and_equity'] }}
+                    </p>
+                </x-filament::fieldset>
+            </div>
+        </x-filament::section>
+    @else
+        <!-- Cash Flow Statement (Arus Kas) direct-method section -->
+        <x-filament::section
+            heading="Laporan Arus Kas (Cash Flow Statement)"
+            description="Mutasi kas &amp; setara kas (1101 Kas, 1102 Bank) berdasarkan jurnal posted."
+        >
+            <x-slot name="afterHeader">
+                <x-filament::badge :color="$this->cashFlowData['badge_color']">
+                    {{ $this->cashFlowData['badge_label'] }}
+                </x-filament::badge>
+            </x-slot>
+
+            <!-- Opening, Net Change, and Closing Cash summary cards -->
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <x-filament::fieldset label="Saldo Kas Awal">
+                    <p class="text-lg font-semibold tabular-nums text-gray-950 dark:text-white">
+                        {{ $this->cashFlowData['opening_cash'] }}
+                    </p>
+                </x-filament::fieldset>
+
+                <x-filament::fieldset label="Perubahan Kas Bersih">
+                    <x-filament::badge :color="$this->cashFlowData['net_change_color']" class="tabular-nums whitespace-nowrap">
+                        {{ $this->cashFlowData['net_change'] }}
+                    </x-filament::badge>
+                </x-filament::fieldset>
+
+                <x-filament::fieldset label="Saldo Kas Akhir">
+                    <p class="text-lg font-bold tabular-nums text-gray-950 dark:text-white">
+                        {{ $this->cashFlowData['closing_cash'] }}
+                    </p>
+                </x-filament::fieldset>
+            </div>
+
+            <!-- Operating activities table -->
+            <div class="mt-6 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Aktivitas Operasi (Operating Activities)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Code</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Account Name</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Cash Impact</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                            @forelse ($this->cashFlowData['operating_items'] as $row)
+                                <tr class="text-gray-950 dark:text-white">
+                                    <td class="px-4 py-3 text-left font-mono text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{{ $row['code'] }}</td>
+                                    <td class="px-4 py-3 text-left">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['amount'] }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td class="px-4 py-3 text-left text-gray-600 dark:text-gray-400" colspan="3">
+                                        Tidak ada arus kas aktivitas operasi pada periode ini.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                                <td class="px-4 py-3 text-left" colspan="2">Arus Kas Bersih Aktivitas Operasi</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->cashFlowData['operating_net'] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Investing activities table -->
+            <div class="mt-6 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Aktivitas Investasi (Investing Activities)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Code</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Account Name</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Cash Impact</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                            @forelse ($this->cashFlowData['investing_items'] as $row)
+                                <tr class="text-gray-950 dark:text-white">
+                                    <td class="px-4 py-3 text-left font-mono text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{{ $row['code'] }}</td>
+                                    <td class="px-4 py-3 text-left">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['amount'] }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td class="px-4 py-3 text-left text-gray-600 dark:text-gray-400" colspan="3">
+                                        Tidak ada arus kas aktivitas investasi pada periode ini.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                                <td class="px-4 py-3 text-left" colspan="2">Arus Kas Bersih Aktivitas Investasi</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->cashFlowData['investing_net'] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Financing activities table -->
+            <div class="mt-6 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Aktivitas Pendanaan (Financing Activities)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Code</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Account Name</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Cash Impact</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                            @forelse ($this->cashFlowData['financing_items'] as $row)
+                                <tr class="text-gray-950 dark:text-white">
+                                    <td class="px-4 py-3 text-left font-mono text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{{ $row['code'] }}</td>
+                                    <td class="px-4 py-3 text-left">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['amount'] }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td class="px-4 py-3 text-left text-gray-600 dark:text-gray-400" colspan="3">
+                                        Tidak ada arus kas aktivitas pendanaan pada periode ini.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                                <td class="px-4 py-3 text-left" colspan="2">Arus Kas Bersih Aktivitas Pendanaan</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->cashFlowData['financing_net'] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
             </div>
         </x-filament::section>
     @endif

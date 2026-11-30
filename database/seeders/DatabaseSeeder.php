@@ -43,12 +43,22 @@ class DatabaseSeeder extends Seeder
                 TenantDemoSeeder::class,
                 CoreDemoSeeder::class,
                 AccountingDemoSeeder::class,
-                TransactionDemoSeeder::class,
                 HrisDemoSeeder::class,
+                TransactionDemoSeeder::class,
                 IotDemoSeeder::class,
                 KpiDemoSeeder::class,
                 MembershipDemoSeeder::class,
                 WebDemoSeeder::class,
+            ]);
+        }
+
+        /** Seed local-only SaaS owner Midtrans credentials strictly in the local environment when present. */
+        if (
+            app()->environment('local')
+            && class_exists(\Modules\Platform\Database\Seeders\LocalPlatformMidtransSeeder::class)
+        ) {
+            $this->call([
+                \Modules\Platform\Database\Seeders\LocalPlatformMidtransSeeder::class,
             ]);
         }
     }

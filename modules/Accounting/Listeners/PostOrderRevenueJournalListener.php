@@ -10,7 +10,6 @@ use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Journal;
 use Modules\Accounting\Services\JournalPostingService;
 use Modules\Core\Models\Branch;
-use Modules\Transaction\Enums\PaymentGatewayMode;
 use Modules\Transaction\Enums\PaymentMethod;
 use Modules\Transaction\Enums\PaymentTransactionStatus;
 use Modules\Transaction\Events\OrderPaid;
@@ -18,7 +17,7 @@ use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\Payment;
 
 /**
- * Automatically posts balanced sales revenue and COGS double-entry journals when an order settles.
+ * Automatically posts balanced sales revenue and COGS double-entry journals directly to tenant cash/bank accounts when an order settles.
  */
 class PostOrderRevenueJournalListener
 {
@@ -33,7 +32,7 @@ class PostOrderRevenueJournalListener
     ) {}
 
     /**
-     * Post revenue, gateway fee, and COGS/inventory journal lines when Accounting module is active.
+     * Post revenue, gateway fee (if any), and COGS/inventory journal lines when Accounting module is active.
      */
     public function handle(OrderPaid $event): void
     {
@@ -69,30 +68,29 @@ class PostOrderRevenueJournalListener
         $creditBuckets = [];
         $totalPaymentsDebit = '0.0000';
 
-        /** Accumulate Debit entries from settled payments and any gateway/platform fees. */
+        /** Accumulate Debit entries directly into tenant cash/bank accounts and any BYOG Midtrans gateway fee. */
         foreach ($order->payments as $payment) {
             if ($payment->status !== PaymentTransactionStatus::Paid) {
                 continue;
             }
 
-            $netAmount = bcadd((string) $payment->net_amount, '0', self::MONEY_SCALE);
-            $feeTotal = bcadd(
-                bcadd((string) $payment->gateway_fee_amount, '0', self::MONEY_SCALE),
-                bcadd((string) $payment->platform_fee_amount, '0', self::MONEY_SCALE),
-                self::MONEY_SCALE,
-            );
+            $gatewayFee = bcadd((string) $payment->gateway_fee_amount, '0', self::MONEY_SCALE);
+            $grossAmount = bcadd((string) $payment->amount, '0', self::MONEY_SCALE);
+            $netCashAmount = bccomp($gatewayFee, '0.0000', self::MONEY_SCALE) > 0
+                ? bcsub($grossAmount, $gatewayFee, self::MONEY_SCALE)
+                : $grossAmount;
 
             $targetAccountId = $this->resolvePaymentDebitAccountId($company, $payment, $systemAccounts);
 
-            if (bccomp($netAmount, '0.0000', self::MONEY_SCALE) > 0) {
-                $this->addBucketAmount($debitBuckets, $targetAccountId, $netAmount);
-                $totalPaymentsDebit = bcadd($totalPaymentsDebit, $netAmount, self::MONEY_SCALE);
+            if (bccomp($netCashAmount, '0.0000', self::MONEY_SCALE) > 0) {
+                $this->addBucketAmount($debitBuckets, $targetAccountId, $netCashAmount);
+                $totalPaymentsDebit = bcadd($totalPaymentsDebit, $netCashAmount, self::MONEY_SCALE);
             }
 
-            if (bccomp($feeTotal, '0.0000', self::MONEY_SCALE) > 0) {
+            if (bccomp($gatewayFee, '0.0000', self::MONEY_SCALE) > 0) {
                 $feeAccountId = (int) $systemAccounts['6102']->getKey();
-                $this->addBucketAmount($debitBuckets, $feeAccountId, $feeTotal);
-                $totalPaymentsDebit = bcadd($totalPaymentsDebit, $feeTotal, self::MONEY_SCALE);
+                $this->addBucketAmount($debitBuckets, $feeAccountId, $gatewayFee);
+                $totalPaymentsDebit = bcadd($totalPaymentsDebit, $gatewayFee, self::MONEY_SCALE);
             }
         }
 
@@ -224,16 +222,12 @@ class PostOrderRevenueJournalListener
     }
 
     /**
-     * Resolve the asset debit account ID for a settled payment based on gateway mode and method.
+     * Resolve the tenant asset debit account ID: explicit payment.account_id, or fallback 1101 (cash) / 1102 (bank/QRIS/Midtrans).
      *
      * @param  array<string, Account>  $systemAccounts
      */
     private function resolvePaymentDebitAccountId(Company $company, Payment $payment, array $systemAccounts): int
     {
-        if ($payment->gateway_mode === PaymentGatewayMode::PlatformMidtrans) {
-            return (int) $systemAccounts['1103']->getKey();
-        }
-
         $fallbackCode = $payment->payment_method === PaymentMethod::Cash ? '1101' : '1102';
         $fallbackId = (int) $systemAccounts[$fallbackCode]->getKey();
 
@@ -265,7 +259,7 @@ class PostOrderRevenueJournalListener
      */
     private function resolveSystemAccounts(Company $company): array
     {
-        $requiredCodes = ['1101', '1102', '1103', '1201', '4101', '5101', '6102'];
+        $requiredCodes = ['1101', '1102', '1201', '4101', '5101', '6102'];
 
         $accounts = Account::query()
             ->withoutGlobalScope('company')

@@ -25,6 +25,7 @@ use Modules\Hris\Models\PayrollRun;
 use Modules\Hris\Services\PayrollCalculationService;
 use Modules\Platform\Database\Seeders\SaasModuleSeeder;
 use Modules\Platform\Database\Seeders\TenantDemoSeeder;
+use Modules\Platform\Events\CompanyRegistered;
 use Tests\TestCase;
 
 /**
@@ -35,11 +36,11 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure paying a payroll run on Toko Maju posts a balanced Debit 6101 vs Credit Bank/2102/2103 journal idempotently.
+     * Ensure paying a payroll run on PT Sinergi Karya posts a balanced Debit 6101 vs Credit Bank/2102/2103 journal idempotently.
      */
-    public function test_pay_payroll_run_on_toko_maju_posts_balanced_accounting_journal_idempotently(): void
+    public function test_pay_payroll_run_on_sinergi_karya_posts_balanced_accounting_journal_idempotently(): void
     {
-        /** Arrange Toko Maju with seeded HRIS, Accounting COA, and draft payroll run. */
+        /** Arrange PT Sinergi Karya with seeded HRIS, Accounting COA, and draft payroll run. */
         $this->seed([
             SaasModuleSeeder::class,
             TaxMasterSeeder::class,
@@ -49,15 +50,15 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
             HrisDemoSeeder::class,
         ]);
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $owner = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $payrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $bankAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('code', '1102')->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $payrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
+        $bankAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->where('code', '1102')->firstOrFail();
 
         $payrollService = app(PayrollCalculationService::class);
 
         /** Act by approving and paying the seeded payroll run. */
-        $approvedRun = $payrollService->approvePayrollRun($payrollRun, $owner);
+        $approvedRun = $payrollService->approvePayrollRun($payrollRun, $officeOwner);
         $this->assertSame(PayrollRunStatus::Approved, $approvedRun->status);
 
         $paidRun = $payrollService->payPayrollRun($approvedRun, $bankAccount);
@@ -67,7 +68,7 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
         $journal = Journal::query()
             ->withoutGlobalScope('company')
             ->with('items')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->where('reference_type', PayrollRun::class)
             ->where('reference_id', $paidRun->getKey())
             ->firstOrFail();
@@ -76,7 +77,7 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
 
         $accountsByCode = Account::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $sinergiKarya->getKey())
             ->get()
             ->keyBy('code');
 
@@ -114,23 +115,23 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
      */
     public function test_omits_zero_tax_lines_and_skips_journals_when_accounting_module_is_inactive(): void
     {
-        /** Arrange Gym Sehat (no accounting module) with one employee having tax/BPJS disabled. */
+        /** Arrange an isolated tenant without accounting module and one employee having tax/BPJS disabled. */
         $this->seed([
             SaasModuleSeeder::class,
             TaxMasterSeeder::class,
-            TenantDemoSeeder::class,
-            CoreDemoSeeder::class,
         ]);
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $owner = User::factory()->create(['is_super_admin' => false]);
+        $company = Company::factory()->create(['slug' => 'studio-no-acc-payroll']);
+        CompanyRegistered::dispatch($company);
+
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
 
         Employee::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
+            'company_id' => $company->getKey(),
             'branch_id' => $branch->getKey(),
-            'employee_code' => 'GYM-EMP-01',
-            'full_name' => 'Coach Gym',
+            'employee_code' => 'NOACC-EMP-01',
+            'full_name' => 'Coach Studio',
             'ptkp_status' => PtkpStatus::Tk0,
             'base_salary' => '5000000.0000',
             'enable_pph21' => false,
@@ -143,7 +144,7 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
         $payrollService = app(PayrollCalculationService::class);
 
         $run = $payrollService->generatePayrollRun(
-            company: $gymSehat,
+            company: $company,
             periodMonth: (int) now()->month,
             periodYear: (int) now()->year,
             branch: $branch,
@@ -151,14 +152,14 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
             applyBpjs: false,
         );
 
-        $approved = $payrollService->approvePayrollRun($run, $owner2);
+        $approved = $payrollService->approvePayrollRun($run, $owner);
         $paid = $payrollService->payPayrollRun($approved);
 
         /** Assert paid cleanly with zero tax, zero BPJS, and zero journals created. */
         $this->assertSame(PayrollRunStatus::Paid, $paid->status);
         $this->assertSame('5000000.0000', $paid->total_net);
         $this->assertSame('0.0000', $paid->total_pph21);
-        $this->assertSame(0, Journal::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->count());
+        $this->assertSame(0, Journal::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
     }
 
     /**
@@ -176,9 +177,9 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
             HrisDemoSeeder::class,
         ]);
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $owner = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $payrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $officeOwner = User::query()->where('email', 'office@test.com')->firstOrFail();
+        $payrollRun = PayrollRun::query()->withoutGlobalScope('company')->where('company_id', $sinergiKarya->getKey())->firstOrFail();
 
         $payrollService = app(PayrollCalculationService::class);
 
@@ -190,7 +191,7 @@ class PayrollCalculationAndJournalIntegrationTest extends TestCase
             $this->assertTrue(true);
         }
 
-        $approved = $payrollService->approvePayrollRun($payrollRun, $owner);
+        $approved = $payrollService->approvePayrollRun($payrollRun, $officeOwner);
         $paid = $payrollService->payPayrollRun($approved);
 
         /** Paid payroll run cannot be modified directly. */
