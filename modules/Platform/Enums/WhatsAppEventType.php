@@ -11,6 +11,7 @@ enum WhatsAppEventType: string
 {
     case OrderPaid = 'order_paid';
     case InvoiceDueReminder = 'invoice_due_reminder';
+    case MembershipBilling = 'membership_billing';
     case LaundryReady = 'laundry_ready';
     case PayrollPaid = 'payroll_paid';
     case ManualTest = 'manual_test';
@@ -23,6 +24,7 @@ enum WhatsAppEventType: string
         return match ($this) {
             self::OrderPaid => 'Struk / Invoice Lunas',
             self::InvoiceDueReminder => 'Pengingat Jatuh Tempo',
+            self::MembershipBilling => 'Tagihan / Perpanjangan Member',
             self::LaundryReady => 'Laundry Siap Diambil',
             self::PayrollPaid => 'Slip Gaji Terbayar',
             self::ManualTest => 'Uji Koneksi Manual',

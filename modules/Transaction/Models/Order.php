@@ -26,6 +26,7 @@ use Modules\Transaction\Enums\PaymentStatus;
  * @property int|null $pos_shift_id
  * @property int|null $pos_table_id
  * @property int|null $salesperson_employee_id
+ * @property int|null $renewal_for_membership_id
  * @property string $order_number
  * @property OrderChannel $channel
  * @property OrderStatus $order_status
@@ -63,6 +64,7 @@ class Order extends Model
         'pos_shift_id',
         'pos_table_id',
         'salesperson_employee_id',
+        'renewal_for_membership_id',
         'order_number',
         'channel',
         'order_status',
@@ -86,6 +88,7 @@ class Order extends Model
     protected function casts(): array
     {
         return [
+            'renewal_for_membership_id' => 'integer',
             'channel' => OrderChannel::class,
             'order_status' => OrderStatus::class,
             'payment_status' => PaymentStatus::class,

@@ -11,7 +11,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
+use Modules\Membership\Enums\MembershipPlanType;
 use Modules\Membership\Enums\MembershipStatus;
+use Modules\Transaction\Enums\OrderStatus;
+use Modules\Transaction\Enums\PaymentStatus;
+use Modules\Transaction\Enums\PaymentTransactionStatus;
 use Modules\Transaction\Models\Order;
 
 /**
@@ -23,11 +27,14 @@ use Modules\Transaction\Models\Order;
  * @property int $membership_plan_id
  * @property int|null $branch_id
  * @property int|null $last_order_id
+ * @property int|null $pending_renewal_order_id
  * @property string $member_code
+ * @property string|null $unit_label
  * @property string $qr_token
  * @property MembershipStatus $status
  * @property Carbon $starts_at
  * @property Carbon|null $expires_at
+ * @property Carbon|null $last_billed_cycle_end
  * @property int|null $remaining_visits
  * @property int $total_visits_used
  * @property Carbon|null $frozen_at
@@ -57,11 +64,14 @@ class MemberSubscription extends Model
         'membership_plan_id',
         'branch_id',
         'last_order_id',
+        'pending_renewal_order_id',
         'member_code',
+        'unit_label',
         'qr_token',
         'status',
         'starts_at',
         'expires_at',
+        'last_billed_cycle_end',
         'remaining_visits',
         'total_visits_used',
         'frozen_at',
@@ -81,6 +91,8 @@ class MemberSubscription extends Model
             'status' => MembershipStatus::class,
             'starts_at' => 'datetime',
             'expires_at' => 'datetime',
+            'last_billed_cycle_end' => 'datetime',
+            'pending_renewal_order_id' => 'integer',
             'remaining_visits' => 'integer',
             'total_visits_used' => 'integer',
             'frozen_at' => 'datetime',
@@ -119,6 +131,14 @@ class MemberSubscription extends Model
     public function lastOrder(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'last_order_id');
+    }
+
+    /**
+     * Define the active pending registration or renewal invoice order awaiting payment.
+     */
+    public function pendingRenewalOrder(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'pending_renewal_order_id');
     }
 
     /**
@@ -171,6 +191,44 @@ class MemberSubscription extends Model
         }
 
         return $this->hasRemainingVisits();
+    }
+
+    /**
+     * Determine whether this subscription currently has an unpaid, partial, or waiting-verification renewal order.
+     */
+    public function hasActivePendingOrder(): bool
+    {
+        $pendingOrder = $this->relationLoaded('pendingRenewalOrder')
+            ? $this->getRelation('pendingRenewalOrder')
+            : $this->pendingRenewalOrder()->withoutGlobalScope('company')->first();
+
+        if (! $pendingOrder instanceof Order) {
+            return false;
+        }
+
+        if ($pendingOrder->order_status === OrderStatus::Cancelled) {
+            return false;
+        }
+
+        if (in_array($pendingOrder->payment_status, [PaymentStatus::Unpaid, PaymentStatus::Partial], true)) {
+            return true;
+        }
+
+        return $pendingOrder->payments()
+            ->withoutGlobalScope('company')
+            ->where('status', PaymentTransactionStatus::WaitingVerification->value)
+            ->exists();
+    }
+
+    /**
+     * Determine whether this subscription is eligible for manual or automated renewal invoice issuance.
+     */
+    public function isEligibleForRenewal(): bool
+    {
+        return in_array($this->status, [
+            MembershipStatus::Active,
+            MembershipStatus::Expired,
+        ], true);
     }
 }
 

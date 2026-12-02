@@ -7,7 +7,9 @@ namespace Modules\Membership\Providers;
 use App\Support\BaseModuleServiceProvider;
 use Illuminate\Support\Facades\Event;
 use Modules\Membership\Console\Commands\ExpireSubscriptionsCommand;
+use Modules\Membership\Console\Commands\GenerateMembershipRenewalInvoicesCommand;
 use Modules\Membership\Listeners\ActivateMembershipOnOrderPaidListener;
+use Modules\Membership\Services\MembershipBillingService;
 use Modules\Membership\Services\MembershipCheckInService;
 use Modules\Membership\Services\MembershipFreezeService;
 use Modules\Membership\Services\MembershipSubscriptionService;
@@ -32,6 +34,7 @@ class MembershipServiceProvider extends BaseModuleServiceProvider
     public function register(): void
     {
         $this->app->singleton(MembershipSubscriptionService::class);
+        $this->app->singleton(MembershipBillingService::class);
         $this->app->singleton(MembershipFreezeService::class);
         $this->app->singleton(MembershipCheckInService::class);
     }
@@ -45,6 +48,7 @@ class MembershipServiceProvider extends BaseModuleServiceProvider
 
         $this->commands([
             ExpireSubscriptionsCommand::class,
+            GenerateMembershipRenewalInvoicesCommand::class,
         ]);
     }
 

@@ -26,6 +26,8 @@ class ListMemberSubscriptions extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            MemberSubscriptionResource::getRegisterNewMemberAction(),
+            MemberSubscriptionResource::getGenerateDueRenewalsAction(),
             MemberSubscriptionResource::getRegisterOrRenewAction(),
         ];
     }

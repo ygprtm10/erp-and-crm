@@ -5,28 +5,52 @@ declare(strict_types=1);
 namespace Modules\Platform\Filament\Admin\Resources;
 
 use App\Models\Company;
+use App\Models\User;
 use BackedEnum;
+use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\IconEntry;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\CreateCompany;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\EditCompany;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\ListCompanies;
+use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\ViewCompany;
+use Modules\Platform\Filament\Admin\Resources\CompanyResource\RelationManagers\CompanyModulesRelationManager;
+use Modules\Platform\Models\CompanyModule;
+use Modules\Platform\Models\SaasBundle;
+use Modules\Platform\Models\SaasModule;
+use Modules\Platform\Services\CompanyModuleManagementService;
 use UnitEnum;
 
 /**
- * Super Admin resource for managing multi-tenant Company records.
+ * Super Admin resource for managing multi-tenant Company records and module entitlements.
  */
 class CompanyResource extends Resource
 {
@@ -49,6 +73,19 @@ class CompanyResource extends Resource
      * The navigation group in the Super Admin sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Tenant Management';
+
+    /**
+     * Eager-load company module entitlements and definitions to prevent N+1 queries in ListCompanies.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()
+            ->with([
+                'companyModules' => static fn ($query) => $query
+                    ->withoutGlobalScope('company')
+                    ->with('module'),
+            ]);
+    }
 
     /**
      * Define the create/edit form schema for Company records.
@@ -82,10 +119,49 @@ class CompanyResource extends Resource
                                 'laundry' => 'Laundry Service',
                                 'service' => 'Service / Repair',
                                 'gym' => 'Gym & Studio',
+                                'property' => 'Property / Kost',
+                                'education' => 'Education / Course',
+                                'corporate' => 'Corporate / Office',
+                                'salon' => 'Salon & Barbershop',
+                                'enterprise' => 'Enterprise',
                             ]),
                         Toggle::make('is_active')
                             ->default(true)
                             ->required(),
+                    ]),
+            ]);
+    }
+
+    /**
+     * Define the read-only detail infolist schema displayed on ViewCompany.
+     */
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Section::make('Company Overview')
+                    ->columns(3)
+                    ->schema([
+                        TextEntry::make('name')
+                            ->label('Nama Perusahaan'),
+                        TextEntry::make('slug')
+                            ->badge()
+                            ->copyable(),
+                        TextEntry::make('business_type')
+                            ->label('Tipe Bisnis')
+                            ->badge(),
+                        TextEntry::make('custom_domain')
+                            ->label('Custom Domain')
+                            ->placeholder('-'),
+                        IconEntry::make('is_active')
+                            ->label('Status Tenant')
+                            ->boolean(),
+                        TextEntry::make('active_modules_summary')
+                            ->label('Modul Aktif')
+                            ->badge()
+                            ->state(static fn (Company $record): array => static::resolveActiveModuleNames($record))
+                            ->placeholder('Tidak ada modul aktif')
+                            ->columnSpanFull(),
                     ]),
             ]);
     }
@@ -106,6 +182,13 @@ class CompanyResource extends Resource
                 TextColumn::make('business_type')
                     ->badge()
                     ->sortable(),
+                TextColumn::make('active_modules')
+                    ->label('Modul Aktif')
+                    ->badge()
+                    ->state(static fn (Company $record): array => static::resolveActiveModuleNames($record))
+                    ->limitList(4)
+                    ->expandableLimitedList()
+                    ->placeholder('Tidak ada modul aktif'),
                 IconColumn::make('is_active')
                     ->boolean()
                     ->sortable(),
@@ -117,8 +200,41 @@ class CompanyResource extends Resource
             ->filters([
                 TernaryFilter::make('is_active')
                     ->label('Active Status'),
+                SelectFilter::make('active_module')
+                    ->label('Modul Aktif')
+                    ->searchable()
+                    ->preload()
+                    ->options(static fn (): array => SaasModule::query()
+                        ->orderBy('name')
+                        ->pluck('name', 'id')
+                        ->all())
+                    ->query(static function (Builder $query, array $data): Builder {
+                        $moduleId = $data['value'] ?? null;
+
+                        if (! filled($moduleId)) {
+                            return $query;
+                        }
+
+                        $now = now();
+
+                        return $query->whereHas('companyModules', static function (Builder $subQuery) use ($moduleId, $now): void {
+                            $subQuery->withoutGlobalScope('company')
+                                ->where('module_id', (int) $moduleId)
+                                ->whereIn('status', [
+                                    CompanyModuleStatus::Active->value,
+                                    CompanyModuleStatus::Trial->value,
+                                ])
+                                ->where(static function (Builder $expiryQuery) use ($now): void {
+                                    $expiryQuery->whereNull('expires_at')
+                                        ->orWhere('expires_at', '>', $now);
+                                });
+                        });
+                    }),
             ])
             ->recordActions([
+                static::makeManageModulesAction(),
+                static::makeApplyBundleAction(),
+                ViewAction::make(),
                 EditAction::make(),
             ])
             ->toolbarActions([
@@ -126,6 +242,208 @@ class CompanyResource extends Resource
                     DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    /**
+     * Build the reusable "Atur Modul" modal action for table rows and record headers.
+     */
+    public static function makeManageModulesAction(): Action
+    {
+        return Action::make('manageModules')
+            ->label('Atur Modul')
+            ->icon(Heroicon::OutlinedSquares2x2)
+            ->color('primary')
+            ->modalWidth('2xl')
+            ->modalHeading(static fn (Company $record): string => "Atur Modul — {$record->name}")
+            ->modalSubmitActionLabel('Simpan Modul')
+            ->fillForm(static function (Company $record): array {
+                $service = app(CompanyModuleManagementService::class);
+                $activeIds = $service->resolveActiveModuleIds($record);
+                $defaults = static::resolveExpiryFormDefaults($record);
+
+                return [
+                    'module_ids' => $activeIds,
+                    'is_lifetime' => $defaults['is_lifetime'],
+                    'expires_at' => $defaults['expires_at'],
+                    'notes' => null,
+                ];
+            })
+            ->schema([
+                CheckboxList::make('module_ids')
+                    ->label('Daftar Modul SaaS')
+                    ->options(static fn (): array => SaasModule::query()
+                        ->orderBy('name')
+                        ->pluck('name', 'id')
+                        ->all())
+                    ->descriptions(static fn (): array => static::buildModuleDescriptions())
+                    ->columns(2)
+                    ->searchable()
+                    ->bulkToggleable(),
+                Toggle::make('is_lifetime')
+                    ->label('Aktif Tanpa Batas Waktu')
+                    ->live(),
+                DateTimePicker::make('expires_at')
+                    ->label('Tanggal Kedaluwarsa')
+                    ->native(false)
+                    ->seconds(false)
+                    ->default(static fn () => now()->addDays(30))
+                    ->visible(static fn (Get $get): bool => ! (bool) $get('is_lifetime'))
+                    ->required(static fn (Get $get): bool => ! (bool) $get('is_lifetime')),
+                Textarea::make('notes')
+                    ->label('Catatan Admin (Opsional)')
+                    ->rows(2)
+                    ->maxLength(500)
+                    ->placeholder('Contoh: Aktivasi manual klien VIP'),
+            ])
+            ->action(static function (Company $record, array $data): void {
+                $expiresAt = (bool) ($data['is_lifetime'] ?? false)
+                    ? null
+                    : Carbon::parse((string) $data['expires_at']);
+
+                /** @var User|null $actor */
+                $actor = Auth::user();
+
+                app(CompanyModuleManagementService::class)->syncCompanyModules(
+                    company: $record,
+                    moduleIds: is_array($data['module_ids'] ?? null) ? $data['module_ids'] : [],
+                    expiresAt: $expiresAt,
+                    actor: $actor,
+                    notes: isset($data['notes']) ? (string) $data['notes'] : null,
+                );
+
+                Notification::make()
+                    ->title('Hak akses modul diperbarui.')
+                    ->body("Pengaturan modul untuk {$record->name} telah disimpan dan langsung berlaku.")
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Build the reusable "Terapkan Paket" modal action for table rows, record headers, and relation managers.
+     */
+    public static function makeApplyBundleAction(?Closure $companyResolver = null): Action
+    {
+        $resolveCompany = $companyResolver ?? static fn (Company $record): Company => $record;
+
+        return Action::make('applyBundle')
+            ->label('Terapkan Paket')
+            ->icon(Heroicon::OutlinedArchiveBox)
+            ->color('info')
+            ->modalWidth('xl')
+            ->modalHeading(static function (mixed $record, mixed $livewire) use ($resolveCompany): string {
+                $company = $record instanceof Company ? $record : $resolveCompany($livewire);
+
+                return "Terapkan Paket — {$company->name}";
+            })
+            ->modalSubmitActionLabel('Terapkan Paket')
+            ->schema([
+                Select::make('bundle_id')
+                    ->label('Pilih Paket (Bundle)')
+                    ->options(static fn (): array => SaasBundle::query()
+                        ->where('is_active', true)
+                        ->orderBy('name')
+                        ->pluck('name', 'id')
+                        ->all())
+                    ->searchable()
+                    ->preload()
+                    ->live()
+                    ->required(),
+                Placeholder::make('bundle_modules_preview')
+                    ->label('Modul di Dalam Paket Terpilih')
+                    ->content(static function (Get $get): string {
+                        $bundleId = $get('bundle_id');
+
+                        if (! filled($bundleId)) {
+                            return 'Pilih paket terlebih dahulu untuk melihat daftar modul yang akan diaktifkan.';
+                        }
+
+                        $bundle = SaasBundle::query()->find((int) $bundleId);
+
+                        if (! $bundle instanceof SaasBundle) {
+                            return 'Paket tidak ditemukan.';
+                        }
+
+                        $moduleIds = is_array($bundle->module_ids) ? $bundle->module_ids : [];
+                        $moduleNames = SaasModule::query()
+                            ->whereIn('id', $moduleIds)
+                            ->orderBy('name')
+                            ->pluck('name')
+                            ->all();
+
+                        return $moduleNames !== []
+                            ? implode(', ', $moduleNames)
+                            : 'Paket ini belum memiliki daftar modul.';
+                    }),
+                Radio::make('mode')
+                    ->label('Mode Penerapan Paket')
+                    ->options([
+                        'merge' => 'Tambahkan ke Modul Saat Ini',
+                        'replace' => 'Ganti Sesuai Isi Paket',
+                    ])
+                    ->descriptions([
+                        'merge' => 'Aktifkan seluruh modul di dalam paket tanpa mencabut modul lain yang sudah dimiliki.',
+                        'replace' => 'Aktifkan hanya modul di dalam paket dan nonaktifkan seluruh modul lain di luar paket.',
+                    ])
+                    ->default('merge')
+                    ->required(),
+                Toggle::make('is_lifetime')
+                    ->label('Aktif Tanpa Batas Waktu')
+                    ->live()
+                    ->default(false),
+                DateTimePicker::make('expires_at')
+                    ->label('Tanggal Kedaluwarsa')
+                    ->native(false)
+                    ->seconds(false)
+                    ->default(static fn () => now()->addDays(30))
+                    ->visible(static fn (Get $get): bool => ! (bool) $get('is_lifetime'))
+                    ->required(static fn (Get $get): bool => ! (bool) $get('is_lifetime')),
+                Textarea::make('notes')
+                    ->label('Catatan Admin (Opsional)')
+                    ->rows(2)
+                    ->maxLength(500)
+                    ->placeholder('Contoh: Paket promo onboarding tahunan'),
+            ])
+            ->action(static function (mixed $record, mixed $livewire, array $data) use ($resolveCompany): void {
+                /** @var Company $company */
+                $company = $record instanceof Company ? $record : $resolveCompany($livewire);
+                $bundle = SaasBundle::query()->findOrFail((int) $data['bundle_id']);
+                $expiresAt = (bool) ($data['is_lifetime'] ?? false)
+                    ? null
+                    : Carbon::parse((string) $data['expires_at']);
+
+                /** @var User|null $actor */
+                $actor = Auth::user();
+
+                $summary = app(CompanyModuleManagementService::class)->applyBundleToCompany(
+                    company: $company,
+                    bundle: $bundle,
+                    mode: (string) ($data['mode'] ?? 'merge'),
+                    expiresAt: $expiresAt,
+                    actor: $actor,
+                    notes: isset($data['notes']) ? (string) $data['notes'] : null,
+                );
+
+                $moduleList = implode(', ', $summary['module_names']);
+
+                Notification::make()
+                    ->title("Paket {$bundle->name} diterapkan.")
+                    ->body("Diaktifkan: {$summary['activated_count']} modul ({$moduleList}). Dicabut: {$summary['revoked_count']} modul.")
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Register relation managers displayed on ViewCompany and EditCompany.
+     *
+     * @return array<int, class-string>
+     */
+    public static function getRelations(): array
+    {
+        return [
+            CompanyModulesRelationManager::class,
+        ];
     }
 
     /**
@@ -138,7 +456,94 @@ class CompanyResource extends Resource
         return [
             'index' => ListCompanies::route('/'),
             'create' => CreateCompany::route('/create'),
+            'view' => ViewCompany::route('/{record}'),
             'edit' => EditCompany::route('/{record}/edit'),
+        ];
+    }
+
+    /**
+     * Resolve sorted active module display names from the company's eager-loaded entitlements.
+     *
+     * @return list<string>
+     */
+    private static function resolveActiveModuleNames(Company $company): array
+    {
+        $entitlements = $company->relationLoaded('companyModules')
+            ? $company->companyModules
+            : $company->companyModules()->withoutGlobalScope('company')->with('module')->get();
+
+        return $entitlements
+            ->filter(static fn (CompanyModule $entitlement): bool => $entitlement->isCurrentlyActive() && $entitlement->module instanceof SaasModule)
+            ->map(static fn (CompanyModule $entitlement): string => $entitlement->module->name)
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Build concise descriptions for each SaaS module displayed inside CheckboxList.
+     *
+     * @return array<int, string>
+     */
+    private static function buildModuleDescriptions(): array
+    {
+        return SaasModule::query()
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(static function (SaasModule $module): array {
+                $required = is_array($module->required_modules) ? $module->required_modules : [];
+                $priceLabel = 'Rp '.number_format((float) $module->monthly_price, 0, ',', '.').'/bln';
+                $description = "Slug: {$module->slug} • {$priceLabel}";
+
+                if ($required !== []) {
+                    $description .= ' • Butuh: '.implode(', ', $required);
+                }
+
+                return [$module->getKey() => $description];
+            })
+            ->all();
+    }
+
+    /**
+     * Derive default lifetime toggle and expiration timestamp from existing active entitlements.
+     *
+     * @return array{is_lifetime: bool, expires_at: Carbon}
+     */
+    private static function resolveExpiryFormDefaults(Company $company): array
+    {
+        $activeEntitlements = CompanyModule::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->get()
+            ->filter(static fn (CompanyModule $entitlement): bool => $entitlement->isCurrentlyActive());
+
+        if ($activeEntitlements->isEmpty()) {
+            return [
+                'is_lifetime' => false,
+                'expires_at' => now()->addDays(30),
+            ];
+        }
+
+        $hasOnlyLifetime = $activeEntitlements->every(
+            static fn (CompanyModule $entitlement): bool => $entitlement->expires_at === null,
+        );
+
+        if ($hasOnlyLifetime) {
+            return [
+                'is_lifetime' => true,
+                'expires_at' => now()->addDays(30),
+            ];
+        }
+
+        $latestExpiry = $activeEntitlements
+            ->pluck('expires_at')
+            ->filter()
+            ->sortDesc()
+            ->first();
+
+        return [
+            'is_lifetime' => false,
+            'expires_at' => $latestExpiry instanceof Carbon ? $latestExpiry : now()->addDays(30),
         ];
     }
 }

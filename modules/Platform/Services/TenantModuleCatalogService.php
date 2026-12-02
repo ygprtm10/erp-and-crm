@@ -218,6 +218,7 @@ class TenantModuleCatalogService
             CompanyModuleStatus::Active => 'Active',
             CompanyModuleStatus::Trial => 'Trial',
             CompanyModuleStatus::Expired => 'Expired',
+            CompanyModuleStatus::Inactive => 'Inactive',
         };
     }
 
@@ -230,6 +231,7 @@ class TenantModuleCatalogService
             CompanyModuleStatus::Active => 'success',
             CompanyModuleStatus::Trial => 'info',
             CompanyModuleStatus::Expired => 'danger',
+            CompanyModuleStatus::Inactive => 'gray',
         };
     }
 

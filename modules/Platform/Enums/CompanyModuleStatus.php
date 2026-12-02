@@ -12,4 +12,5 @@ enum CompanyModuleStatus: string
     case Trial = 'trial';
     case Active = 'active';
     case Expired = 'expired';
+    case Inactive = 'inactive';
 }

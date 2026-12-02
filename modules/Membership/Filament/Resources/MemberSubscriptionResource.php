@@ -6,31 +6,42 @@ namespace Modules\Membership\Filament\Resources;
 
 use App\Concerns\RequiresModule;
 use App\Models\Company;
+use App\Models\User;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
+use Modules\Accounting\Enums\AccountType;
+use Modules\Accounting\Models\Account;
+use Modules\Core\Actions\CreateQuickContactAction;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Membership\Enums\CheckInMethod;
@@ -42,9 +53,13 @@ use Modules\Membership\Filament\Resources\MemberSubscriptionResource\RelationMan
 use Modules\Membership\Filament\Support\MembershipLabels;
 use Modules\Membership\Models\MembershipPlan;
 use Modules\Membership\Models\MemberSubscription;
+use Modules\Membership\Services\MembershipBillingService;
 use Modules\Membership\Services\MembershipCheckInService;
 use Modules\Membership\Services\MembershipFreezeService;
 use Modules\Membership\Services\MembershipSubscriptionService;
+use Modules\Platform\Enums\WhatsAppLogStatus;
+use Modules\Transaction\Enums\PaymentMethod;
+use Modules\Transaction\Models\Order;
 use UnitEnum;
 
 /**
@@ -132,6 +147,9 @@ class MemberSubscriptionResource extends Resource
                             ->placeholder('-'),
                         TextEntry::make('plan.name')
                             ->label('Paket Membership'),
+                        TextEntry::make('unit_label')
+                            ->label('Unit / Kamar / Kelas')
+                            ->placeholder('-'),
                         TextEntry::make('status')
                             ->label('Status')
                             ->badge()
@@ -139,6 +157,11 @@ class MemberSubscriptionResource extends Resource
                             ->color(static fn (MembershipStatus $state): string => MembershipLabels::statusColor($state)),
                         TextEntry::make('branch.name')
                             ->label('Cabang Asal')
+                            ->placeholder('-'),
+                        TextEntry::make('pendingRenewalOrder.order_number')
+                            ->label('Tagihan Aktif')
+                            ->badge()
+                            ->color('warning')
                             ->placeholder('-'),
                         TextEntry::make('starts_at')
                             ->label('Mulai Aktif')
@@ -184,7 +207,7 @@ class MemberSubscriptionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['contact', 'plan', 'branch']))
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['contact', 'plan', 'branch', 'pendingRenewalOrder']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('member_code')
@@ -199,11 +222,23 @@ class MemberSubscriptionResource extends Resource
                 TextColumn::make('plan.name')
                     ->label('Paket')
                     ->sortable(),
+                TextColumn::make('unit_label')
+                    ->label('Unit / Kamar / Kelas')
+                    ->placeholder('-')
+                    ->searchable()
+                    ->toggleable(),
                 TextColumn::make('status')
                     ->label('Status')
                     ->badge()
                     ->formatStateUsing(static fn (MembershipStatus $state): string => MembershipLabels::statusLabel($state))
                     ->color(static fn (MembershipStatus $state): string => MembershipLabels::statusColor($state)),
+                TextColumn::make('billing_status')
+                    ->label('Status Tagihan')
+                    ->badge()
+                    ->state(static fn (MemberSubscription $record): string => $record->hasActivePendingOrder() && $record->pendingRenewalOrder instanceof Order
+                        ? 'Menunggu Bayar • '.$record->pendingRenewalOrder->order_number
+                        : '-')
+                    ->color(static fn (MemberSubscription $record): string => $record->hasActivePendingOrder() ? 'warning' : 'gray'),
                 TextColumn::make('expires_at')
                     ->label('Masa Berlaku')
                     ->dateTime('d M Y H:i')
@@ -247,18 +282,360 @@ class MemberSubscriptionResource extends Resource
             ->recordActions([
                 ViewAction::make(),
                 ...static::getSubscriptionActions(),
+            ])
+            ->toolbarActions([
+                BulkAction::make('bulkGenerateRenewalInvoices')
+                    ->label('Terbitkan Tagihan Perpanjangan')
+                    ->icon(Heroicon::OutlinedDocumentDuplicate)
+                    ->color('warning')
+                    ->requiresConfirmation()
+                    ->modalHeading('Terbitkan Tagihan Perpanjangan Massal')
+                    ->modalDescription('Hanya member yang belum memiliki tagihan perpanjangan aktif yang akan diterbitkan tagihan baru.')
+                    ->schema([
+                        Toggle::make('send_whatsapp')
+                            ->label('Kirim Link Tagihan via WhatsApp (Fonnte)')
+                            ->default(true),
+                    ])
+                    ->deselectRecordsAfterCompletion()
+                    ->action(static function (Collection $records, array $data): void {
+                        /** @var User|null $user */
+                        $user = Auth::user();
+                        $sendWhatsapp = (bool) ($data['send_whatsapp'] ?? true);
+                        $billingService = app(MembershipBillingService::class);
+                        $created = 0;
+                        $skipped = 0;
+
+                        /** @var MemberSubscription $record */
+                        foreach ($records as $record) {
+                            $order = $billingService->generateRenewalInvoice(
+                                membership: $record,
+                                actor: $user,
+                                sendWhatsapp: $sendWhatsapp,
+                            );
+
+                            if ($order instanceof Order) {
+                                $created++;
+                            } else {
+                                $skipped++;
+                            }
+                        }
+
+                        Notification::make()
+                            ->title('Penerbitan tagihan massal selesai.')
+                            ->body("{$created} tagihan baru diterbitkan, {$skipped} dilewati (sudah tertagih atau tidak memenuhi syarat).")
+                            ->success()
+                            ->send();
+                    }),
             ]);
     }
 
     /**
-     * Build the header action to enroll a new member or renew an existing subscription via service.
+     * Build the single-screen new member registration action with inline contact creation and /pay invoice generation.
+     */
+    public static function getRegisterNewMemberAction(): Action
+    {
+        return Action::make('registerNewMember')
+            ->label('Daftar Member Baru')
+            ->icon(Heroicon::OutlinedUserPlus)
+            ->color('primary')
+            ->modalHeading('Pendaftaran Member / Penghuni Baru')
+            ->modalWidth('2xl')
+            ->schema([
+                Select::make('branch_id')
+                    ->label('Cabang')
+                    ->searchable()
+                    ->required()
+                    ->default(static function (): ?int {
+                        $tenant = Filament::getTenant();
+
+                        if (! $tenant instanceof Company) {
+                            return null;
+                        }
+
+                        return Branch::query()
+                            ->where('company_id', $tenant->getKey())
+                            ->orderByDesc('is_main')
+                            ->orderBy('id')
+                            ->value('id');
+                    })
+                    ->options(static function (): array {
+                        $tenant = Filament::getTenant();
+
+                        if (! $tenant instanceof Company) {
+                            return [];
+                        }
+
+                        return Branch::query()
+                            ->where('company_id', $tenant->getKey())
+                            ->orderByDesc('is_main')
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all();
+                    }),
+                Select::make('contact_id')
+                    ->label('Pelanggan / Penghuni / Siswa')
+                    ->searchable()
+                    ->required()
+                    ->options(static function (): array {
+                        $tenant = Filament::getTenant();
+
+                        if (! $tenant instanceof Company) {
+                            return [];
+                        }
+
+                        return Contact::query()
+                            ->where('company_id', $tenant->getKey())
+                            ->orderBy('name')
+                            ->get()
+                            ->mapWithKeys(static fn (Contact $contact): array => [
+                                $contact->getKey() => filled($contact->phone)
+                                    ? sprintf('%s — %s', $contact->name, $contact->phone)
+                                    : sprintf('%s (%s)', $contact->name, $contact->code),
+                            ])
+                            ->all();
+                    })
+                    ->createOptionModalHeading('Tambah Kontak Member Baru')
+                    ->createOptionAction(static fn (Action $action): Action => $action
+                        ->label('Tambah Kontak')
+                        ->tooltip('Tambah Kontak Baru')
+                        ->modalSubmitActionLabel('Simpan Kontak'))
+                    ->createOptionForm([
+                        TextInput::make('name')
+                            ->label('Nama Lengkap')
+                            ->required()
+                            ->maxLength(255),
+                        TextInput::make('phone')
+                            ->label('Nomor WhatsApp / HP')
+                            ->tel()
+                            ->required()
+                            ->maxLength(30)
+                            ->placeholder('08123456789'),
+                        TextInput::make('email')
+                            ->label('Email (Opsional)')
+                            ->email()
+                            ->nullable()
+                            ->maxLength(255),
+                        Textarea::make('notes')
+                            ->label('Catatan / Alamat (Opsional)')
+                            ->rows(2)
+                            ->nullable(),
+                    ])
+                    ->createOptionUsing(static function (array $data): int {
+                        $tenant = Filament::getTenant();
+
+                        if (! $tenant instanceof Company) {
+                            throw new DomainException('Tenant aktif tidak ditemukan.');
+                        }
+
+                        $data['is_member'] = true;
+                        $contact = app(CreateQuickContactAction::class)->execute($tenant, $data);
+
+                        return (int) $contact->getKey();
+                    }),
+                Select::make('membership_plan_id')
+                    ->label('Paket / Layanan Membership')
+                    ->searchable()
+                    ->required()
+                    ->options(static function (): array {
+                        $tenant = Filament::getTenant();
+
+                        if (! $tenant instanceof Company) {
+                            return [];
+                        }
+
+                        return MembershipPlan::query()
+                            ->where('company_id', $tenant->getKey())
+                            ->where('is_active', true)
+                            ->orderBy('name')
+                            ->get()
+                            ->mapWithKeys(static function (MembershipPlan $plan): array {
+                                $quotaOrDuration = [];
+                                if ($plan->usesDuration() && ($plan->duration_days ?? 0) > 0) {
+                                    $quotaOrDuration[] = "{$plan->duration_days} hari";
+                                }
+                                if ($plan->usesVisitQuota() && ($plan->visit_quota ?? 0) > 0) {
+                                    $quotaOrDuration[] = "{$plan->visit_quota} sesi";
+                                }
+                                $detail = $quotaOrDuration !== [] ? ' • '.implode(' + ', $quotaOrDuration) : '';
+
+                                return [
+                                    $plan->getKey() => sprintf(
+                                        '%s — %s%s',
+                                        $plan->name,
+                                        MembershipLabels::formatRupiah((string) $plan->price),
+                                        $detail,
+                                    ),
+                                ];
+                            })
+                            ->all();
+                    }),
+                TextInput::make('unit_label')
+                    ->label('Label Unit / Kamar / Kelas (Opsional)')
+                    ->placeholder('Misal: Kamar A-101 / Kelas Privat Matematika')
+                    ->maxLength(100)
+                    ->nullable(),
+                DatePicker::make('start_date')
+                    ->label('Tanggal Mulai Aktif')
+                    ->native(false)
+                    ->default(static fn () => now()->toDateString())
+                    ->required(),
+                DatePicker::make('due_date')
+                    ->label('Jatuh Tempo Tagihan')
+                    ->native(false)
+                    ->default(static fn () => now()->addDays(7)->toDateString())
+                    ->required(),
+                Radio::make('payment_action')
+                    ->label('Opsi Pembayaran Awal')
+                    ->live()
+                    ->required()
+                    ->default('send_invoice')
+                    ->options([
+                        'send_invoice' => 'Buat Tagihan & Kirim Link /pay',
+                        'paid_now_manual' => 'Catat Lunas Tunai / Transfer Manual Sekarang',
+                    ]),
+                Select::make('payment_method')
+                    ->label('Metode Pembayaran Manual')
+                    ->required(static fn (Get $get): bool => $get('payment_action') === 'paid_now_manual')
+                    ->visible(static fn (Get $get): bool => $get('payment_action') === 'paid_now_manual')
+                    ->default(PaymentMethod::Cash->value)
+                    ->options([
+                        PaymentMethod::Cash->value => 'Tunai (Cash)',
+                        PaymentMethod::Transfer->value => 'Transfer Bank',
+                        PaymentMethod::Qris->value => 'QRIS',
+                    ]),
+                Select::make('account_id')
+                    ->label('Akun Kas / Bank Tujuan (Opsional)')
+                    ->nullable()
+                    ->visible(static function (Get $get): bool {
+                        $tenant = Filament::getTenant();
+
+                        return $get('payment_action') === 'paid_now_manual'
+                            && $tenant instanceof Company
+                            && $tenant->hasActiveModule('accounting');
+                    })
+                    ->options(static fn (): array => Account::query()
+                        ->where('type', AccountType::Asset->value)
+                        ->orderBy('code')
+                        ->get()
+                        ->mapWithKeys(static fn (Account $account): array => [
+                            $account->getKey() => "{$account->code} - {$account->name}",
+                        ])
+                        ->all()),
+                Toggle::make('send_whatsapp')
+                    ->label('Kirim Link Tagihan via WhatsApp (Fonnte)')
+                    ->default(true)
+                    ->visible(static fn (Get $get): bool => $get('payment_action') === 'send_invoice'),
+                Textarea::make('notes')
+                    ->label('Catatan Pendaftaran (Opsional)')
+                    ->rows(2)
+                    ->nullable(),
+            ])
+            ->action(static function (array $data, Action $action): void {
+                $tenant = Filament::getTenant();
+
+                if (! $tenant instanceof Company) {
+                    return;
+                }
+
+                /** @var User|null $actor */
+                $actor = Auth::user();
+
+                try {
+                    $result = app(MembershipBillingService::class)->registerNewMember(
+                        company: $tenant,
+                        actor: $actor,
+                        payload: $data,
+                    );
+
+                    /** @var MemberSubscription $membership */
+                    $membership = $result['membership'];
+                    /** @var Order $order */
+                    $order = $result['order'];
+                    $paymentUrl = $result['payment_url'];
+
+                    $notification = Notification::make()
+                        ->title("Pendaftaran {$membership->member_code} berhasil ({$order->order_number}).")
+                        ->body("Status tagihan: {$order->payment_status->value}. Link bayar: {$paymentUrl}")
+                        ->success()
+                        ->persistent();
+
+                    if (($data['payment_action'] ?? 'send_invoice') === 'send_invoice') {
+                        $notification->actions([
+                            Action::make('openPayLink')
+                                ->label('Buka Link Bayar')
+                                ->url($paymentUrl, shouldOpenInNewTab: true),
+                        ]);
+                    }
+
+                    $notification->send();
+                } catch (DomainException|InvalidArgumentException $exception) {
+                    Notification::make()
+                        ->title('Gagal mendaftarkan member baru')
+                        ->body($exception->getMessage())
+                        ->danger()
+                        ->send();
+
+                    $action->halt();
+                }
+            });
+    }
+
+    /**
+     * Build the header action to batch-generate due renewal invoices for the active tenant.
+     */
+    public static function getGenerateDueRenewalsAction(): Action
+    {
+        return Action::make('generateDueRenewals')
+            ->label('Terbitkan Tagihan Jatuh Tempo')
+            ->icon(Heroicon::OutlinedDocumentDuplicate)
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalHeading('Terbitkan Tagihan Perpanjangan Jatuh Tempo')
+            ->modalDescription('Sistem akan menerbitkan tagihan perpanjangan untuk seluruh member aktif yang mendekati jatuh tempo atau kuota sesinya hampir habis (tanpa duplikasi).')
+            ->schema([
+                Toggle::make('send_whatsapp')
+                    ->label('Kirim Link Tagihan via WhatsApp (Fonnte)')
+                    ->default(true),
+            ])
+            ->action(static function (array $data): void {
+                $tenant = Filament::getTenant();
+
+                if (! $tenant instanceof Company) {
+                    return;
+                }
+
+                /** @var User|null $actor */
+                $actor = Auth::user();
+                $sendWhatsapp = (bool) ($data['send_whatsapp'] ?? true);
+
+                $summary = app(MembershipBillingService::class)->generateDueRenewalsForCompany(
+                    company: $tenant,
+                    actor: $actor,
+                    sendWhatsapp: $sendWhatsapp,
+                );
+
+                Notification::make()
+                    ->title('Penerbitan tagihan jatuh tempo selesai.')
+                    ->body(sprintf(
+                        'Tagihan baru: %d | Dilewati (sudah tertagih): %d | WA diproses: %d',
+                        $summary['created_count'],
+                        $summary['skipped_count'],
+                        $summary['whatsapp_sent_count'],
+                    ))
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Build the legacy quick-enroll header action retained for direct activation workflows.
      */
     public static function getRegisterOrRenewAction(): Action
     {
         return Action::make('registerOrRenewMember')
-            ->label('Daftarkan / Perpanjang Member')
-            ->icon(Heroicon::OutlinedUserPlus)
-            ->color('primary')
+            ->label('Aktivasi / Perpanjang Langsung')
+            ->icon(Heroicon::OutlinedBolt)
+            ->color('gray')
             ->schema([
                 Select::make('contact_id')
                     ->label('Kontak Member')
@@ -389,6 +766,138 @@ class MemberSubscriptionResource extends Resource
     public static function getSubscriptionActions(): array
     {
         return [
+            Action::make('generateRenewalInvoice')
+                ->label('Terbitkan Tagihan Perpanjangan')
+                ->icon(Heroicon::OutlinedDocumentPlus)
+                ->color('warning')
+                ->visible(static fn (MemberSubscription $record): bool => $record->isEligibleForRenewal()
+                    && ! $record->hasActivePendingOrder())
+                ->modalHeading(static fn (MemberSubscription $record): string => 'Terbitkan Tagihan Perpanjangan — '.$record->member_code)
+                ->schema([
+                    Toggle::make('send_whatsapp')
+                        ->label('Kirim Link Bayar via WhatsApp (Fonnte)')
+                        ->default(true),
+                ])
+                ->action(static function (MemberSubscription $record, array $data): void {
+                    /** @var User|null $actor */
+                    $actor = Auth::user();
+                    $sendWhatsapp = (bool) ($data['send_whatsapp'] ?? true);
+                    $billingService = app(MembershipBillingService::class);
+                    $order = $billingService->generateRenewalInvoice(
+                        membership: $record,
+                        actor: $actor,
+                        sendWhatsapp: $sendWhatsapp,
+                    );
+
+                    if (! $order instanceof Order) {
+                        Notification::make()
+                            ->title('Tagihan perpanjangan sudah tersedia atau tidak memenuhi syarat.')
+                            ->warning()
+                            ->send();
+
+                        return;
+                    }
+
+                    $company = $record->company ?? Company::query()->find($record->company_id);
+                    $payUrl = $company instanceof Company
+                        ? $billingService->buildPaymentUrl($company, $order)
+                        : '';
+
+                    $notification = Notification::make()
+                        ->title("Tagihan perpanjangan {$order->order_number} diterbitkan.")
+                        ->body($payUrl !== '' ? "Link bayar: {$payUrl}" : null)
+                        ->success()
+                        ->persistent();
+
+                    if ($payUrl !== '') {
+                        $notification->actions([
+                            Action::make('openRenewalPayLink')
+                                ->label('Buka Link Bayar')
+                                ->url($payUrl, shouldOpenInNewTab: true),
+                        ]);
+                    }
+
+                    $notification->send();
+                }),
+
+            Action::make('openPaymentLink')
+                ->label('Salin / Buka Link Bayar')
+                ->icon(Heroicon::OutlinedLink)
+                ->color('gray')
+                ->visible(static fn (MemberSubscription $record): bool => $record->hasActivePendingOrder()
+                    && $record->pendingRenewalOrder instanceof Order)
+                ->modalHeading(static fn (MemberSubscription $record): string => 'Link Pembayaran • '.($record->pendingRenewalOrder?->order_number ?? $record->member_code))
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Tutup')
+                ->modalContent(static function (MemberSubscription $record): View {
+                    /** @var Order $order */
+                    $order = $record->pendingRenewalOrder;
+                    $company = $record->company ?? Company::query()->findOrFail($record->company_id);
+
+                    return view('transaction::filament.partials.order-pay-link-modal', [
+                        'orderNumber' => $order->order_number,
+                        'formattedRemaining' => MembershipLabels::formatRupiah((string) $order->grand_total),
+                        'payUrl' => app(MembershipBillingService::class)->buildPaymentUrl($company, $order),
+                    ]);
+                }),
+
+            Action::make('resendRenewalWhatsApp')
+                ->label('Kirim Ulang WA Tagihan')
+                ->icon(Heroicon::OutlinedPaperAirplane)
+                ->color('info')
+                ->requiresConfirmation()
+                ->visible(static fn (MemberSubscription $record): bool => $record->hasActivePendingOrder()
+                    && $record->pendingRenewalOrder instanceof Order)
+                ->action(static function (MemberSubscription $record): void {
+                    /** @var Order|null $order */
+                    $order = $record->pendingRenewalOrder;
+                    $company = $record->company ?? Company::query()->find($record->company_id);
+
+                    if (! $order instanceof Order || ! $company instanceof Company) {
+                        return;
+                    }
+
+                    $log = app(MembershipBillingService::class)->sendBillingWhatsApp(
+                        company: $company,
+                        order: $order,
+                        subscription: $record,
+                        isRenewal: $order->renewal_for_membership_id !== null,
+                        synchronous: true,
+                    );
+
+                    if ($log === null) {
+                        Notification::make()
+                            ->title('Nomor WhatsApp member belum tersedia.')
+                            ->warning()
+                            ->send();
+
+                        return;
+                    }
+
+                    if ($log->status === WhatsAppLogStatus::Sent) {
+                        Notification::make()
+                            ->title("Link tagihan berhasil dikirim ulang ke {$log->recipient_phone}.")
+                            ->success()
+                            ->send();
+
+                        return;
+                    }
+
+                    if ($log->status === WhatsAppLogStatus::Skipped) {
+                        Notification::make()
+                            ->title($log->error_message ?? 'Token Fonnte belum dikonfigurasi.')
+                            ->warning()
+                            ->send();
+
+                        return;
+                    }
+
+                    Notification::make()
+                        ->title($log->error_message ?? 'Gagal mengirim ulang pesan WhatsApp.')
+                        ->danger()
+                        ->send();
+                }),
+
             Action::make('manualCheckIn')
                 ->label('Check-In Manual')
                 ->icon(Heroicon::OutlinedArrowRightOnRectangle)

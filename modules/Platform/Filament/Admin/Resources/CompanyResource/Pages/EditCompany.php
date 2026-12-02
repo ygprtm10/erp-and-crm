@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages;
 
+use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\ViewAction;
 use Filament\Resources\Pages\EditRecord;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource;
 
@@ -21,11 +23,14 @@ class EditCompany extends EditRecord
     /**
      * Define header actions shown on the edit page.
      *
-     * @return array<int, DeleteAction>
+     * @return array<int, Action>
      */
     protected function getHeaderActions(): array
     {
         return [
+            CompanyResource::makeManageModulesAction(),
+            CompanyResource::makeApplyBundleAction(),
+            ViewAction::make(),
             DeleteAction::make(),
         ];
     }

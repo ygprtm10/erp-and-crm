@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
 use Modules\Accounting\Enums\AccountType;
 use Modules\Accounting\Models\Account;
+use Modules\Core\Actions\CreateQuickContactAction;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
@@ -205,7 +206,44 @@ class OrderResource extends Resource
                             ->options(static fn (): array => Contact::query()
                                 ->orderBy('name')
                                 ->pluck('name', 'id')
-                                ->all()),
+                                ->all())
+                            ->createOptionModalHeading('Tambah Kontak Baru')
+                            ->createOptionAction(static fn (Action $action): Action => $action
+                                ->label('Tambah Kontak')
+                                ->tooltip('Tambah Kontak Baru')
+                                ->modalSubmitActionLabel('Simpan Kontak'))
+                            ->createOptionForm([
+                                TextInput::make('name')
+                                    ->label('Nama Pelanggan / Penghuni / Siswa')
+                                    ->required()
+                                    ->maxLength(255),
+                                TextInput::make('phone')
+                                    ->label('Nomor WhatsApp / HP')
+                                    ->tel()
+                                    ->required()
+                                    ->maxLength(30)
+                                    ->placeholder('08123456789'),
+                                TextInput::make('email')
+                                    ->label('Email (Opsional)')
+                                    ->email()
+                                    ->nullable()
+                                    ->maxLength(255),
+                                Textarea::make('notes')
+                                    ->label('Catatan / Alamat (Opsional)')
+                                    ->rows(2)
+                                    ->nullable(),
+                            ])
+                            ->createOptionUsing(static function (array $data): int {
+                                $tenant = Filament::getTenant();
+
+                                if (! $tenant instanceof Company) {
+                                    throw new DomainException('Tenant aktif tidak ditemukan untuk membuat kontak baru.');
+                                }
+
+                                $contact = app(CreateQuickContactAction::class)->execute($tenant, $data);
+
+                                return (int) $contact->getKey();
+                            }),
                         Select::make('channel')
                             ->label('Kanal')
                             ->required()
