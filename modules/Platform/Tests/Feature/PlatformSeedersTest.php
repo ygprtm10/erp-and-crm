@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Database\Seeders\TenantDemoSeeder;
+use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\MidtransDisplayMode;
@@ -43,26 +44,31 @@ class PlatformSeedersTest extends TestCase
         /** Act by executing the root DatabaseSeeder. */
         $this->seed(DatabaseSeeder::class);
 
-        /** Assert Super Admin, 9 modules, and 10 bundles exist with expected attributes. */
+        /** Assert Super Admin, 10 modules, and 10 bundles exist with expected attributes. */
         $admin = User::query()->where('email', 'admin@test.com')->firstOrFail();
         $this->assertTrue($admin->is_super_admin);
         $this->assertTrue(Hash::check('password', $admin->password));
 
-        $this->assertSame(9, SaasModule::query()->count());
+        $this->assertSame(10, SaasModule::query()->count());
         $qrOrder = SaasModule::query()->where('slug', 'qr_order')->firstOrFail();
         $this->assertSame(['pos'], $qrOrder->required_modules);
 
+        $inventory = SaasModule::query()->where('slug', 'inventory')->firstOrFail();
+        $this->assertSame('Inventori & Stok', $inventory->name);
+        $this->assertSame('79000.0000', $inventory->monthly_price);
+        $this->assertNull($inventory->required_modules);
+
         $expectedBundles = [
-            'paket-warung-retail' => ['pos', 'accounting'],
-            'paket-kafe-fnb' => ['pos', 'qr_order', 'accounting', 'web', 'hris'],
+            'paket-warung-retail' => ['pos', 'inventory', 'accounting'],
+            'paket-kafe-fnb' => ['pos', 'qr_order', 'inventory', 'accounting', 'web', 'hris'],
             'paket-laundry' => ['laundry', 'pos', 'accounting', 'web'],
             'paket-gym-fitness' => ['membership', 'accounting', 'web'],
             'paket-kost-properti' => ['membership', 'accounting', 'web'],
             'paket-bimbel-kursus' => ['membership', 'hris', 'kpi', 'accounting', 'web'],
             'paket-kantoran-hris' => ['hris', 'iot', 'kpi', 'accounting'],
-            'paket-jasa-agensi' => ['accounting', 'web', 'hris', 'kpi'],
-            'paket-salon-barbershop' => ['pos', 'membership', 'hris', 'kpi', 'accounting', 'web'],
-            'paket-all-in-one' => ['accounting', 'pos', 'qr_order', 'hris', 'kpi', 'iot', 'membership', 'laundry', 'web'],
+            'paket-jasa-agensi' => ['inventory', 'accounting', 'web', 'hris', 'kpi'],
+            'paket-salon-barbershop' => ['pos', 'inventory', 'membership', 'hris', 'kpi', 'accounting', 'web'],
+            'paket-all-in-one' => ['accounting', 'inventory', 'pos', 'qr_order', 'hris', 'kpi', 'iot', 'membership', 'laundry', 'web'],
         ];
 
         $this->assertSame(10, SaasBundle::query()->count());
@@ -80,16 +86,16 @@ class PlatformSeedersTest extends TestCase
 
         /** Assert all 10 demo companies, settings (6 manual_only, 4 own_midtrans), manual methods, and exact module matrices. */
         $expectedTenants = [
-            'toko-maju' => ['email' => 'owner@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'accounting']],
-            'gym-sehat' => ['email' => 'owner2@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['membership', 'accounting', 'web']],
-            'kilat-laundry' => ['email' => 'laundry@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['laundry', 'pos', 'accounting', 'web']],
-            'kost-harmoni' => ['email' => 'kost@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['membership', 'accounting', 'web']],
-            'bimbel-cerdas' => ['email' => 'bimbel@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['membership', 'hris', 'kpi', 'accounting', 'web']],
-            'sinergi-karya' => ['email' => 'office@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => true, 'modules' => ['hris', 'iot', 'kpi', 'accounting']],
-            'prima-service' => ['email' => 'jasa@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['accounting', 'web', 'hris', 'kpi']],
-            'kopi-nusantara' => ['email' => 'cafe@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'qr_order', 'accounting', 'web', 'hris']],
-            'gaya-studio' => ['email' => 'salon@test.com', 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'membership', 'hris', 'kpi', 'accounting', 'web']],
-            'nusantara-group' => ['email' => 'enterprise@test.com', 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['accounting', 'pos', 'qr_order', 'hris', 'kpi', 'iot', 'membership', 'laundry', 'web']],
+            'toko-maju' => ['email' => 'owner@test.com', 'business_type' => BusinessType::Retail, 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'inventory', 'accounting']],
+            'gym-sehat' => ['email' => 'owner2@test.com', 'business_type' => BusinessType::Gym, 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['membership', 'accounting', 'web']],
+            'kilat-laundry' => ['email' => 'laundry@test.com', 'business_type' => BusinessType::Laundry, 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['laundry', 'pos', 'accounting', 'web']],
+            'kost-harmoni' => ['email' => 'kost@test.com', 'business_type' => BusinessType::Kost, 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['membership', 'accounting', 'web']],
+            'bimbel-cerdas' => ['email' => 'bimbel@test.com', 'business_type' => BusinessType::Bimbel, 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['membership', 'hris', 'kpi', 'accounting', 'web']],
+            'sinergi-karya' => ['email' => 'office@test.com', 'business_type' => BusinessType::Office, 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => true, 'modules' => ['hris', 'iot', 'kpi', 'accounting']],
+            'prima-service' => ['email' => 'jasa@test.com', 'business_type' => BusinessType::Service, 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['inventory', 'accounting', 'web', 'hris', 'kpi']],
+            'kopi-nusantara' => ['email' => 'cafe@test.com', 'business_type' => BusinessType::Fnb, 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'qr_order', 'inventory', 'accounting', 'web', 'hris']],
+            'gaya-studio' => ['email' => 'salon@test.com', 'business_type' => BusinessType::Retail, 'gateway' => PaymentGatewayMode::ManualOnly, 'pph21' => false, 'modules' => ['pos', 'inventory', 'membership', 'hris', 'kpi', 'accounting', 'web']],
+            'nusantara-group' => ['email' => 'enterprise@test.com', 'business_type' => BusinessType::Hybrid, 'gateway' => PaymentGatewayMode::OwnMidtrans, 'pph21' => false, 'modules' => ['accounting', 'inventory', 'pos', 'qr_order', 'hris', 'kpi', 'iot', 'membership', 'laundry', 'web']],
         ];
 
         $this->assertSame(10, Company::query()->count());
@@ -99,6 +105,7 @@ class PlatformSeedersTest extends TestCase
 
         foreach ($expectedTenants as $slug => $expectation) {
             $company = Company::query()->where('slug', $slug)->firstOrFail();
+            $this->assertSame($expectation['business_type'], $company->business_type, "BusinessType mismatch for [{$slug}].");
             $user = User::query()->where('email', $expectation['email'])->firstOrFail();
             $this->assertFalse($user->is_super_admin);
             $this->assertTrue(Hash::check('password', $user->password));
@@ -147,11 +154,11 @@ class PlatformSeedersTest extends TestCase
         $this->assertFalse($tokoMaju->refresh()->hasActiveModule('iot'));
         $this->assertSame(11, User::query()->count());
         $this->assertSame(10, Company::query()->count());
-        $this->assertSame(9, SaasModule::query()->count());
+        $this->assertSame(10, SaasModule::query()->count());
         $this->assertSame(10, SaasBundle::query()->count());
         $this->assertSame(10, CompanySetting::query()->withoutGlobalScope('company')->count());
         $this->assertSame(20, CompanyBankAccount::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(45, CompanyModule::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(50, CompanyModule::query()->withoutGlobalScope('company')->count());
     }
 
     /**
@@ -173,7 +180,7 @@ class PlatformSeedersTest extends TestCase
         /** Assert Super Admin and global catalogs are seeded while demo tenants are excluded. */
         $this->assertSame(1, User::query()->count());
         $this->assertSame(0, Company::query()->count());
-        $this->assertSame(9, SaasModule::query()->count());
+        $this->assertSame(10, SaasModule::query()->count());
         $this->assertSame(10, SaasBundle::query()->count());
     }
 

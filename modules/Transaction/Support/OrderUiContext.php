@@ -7,6 +7,7 @@ namespace Modules\Transaction\Support;
 use App\Models\Company;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Core\Enums\ProductType;
+use Modules\Platform\Enums\BusinessType;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Models\Order;
@@ -289,7 +290,7 @@ class OrderUiContext
      */
     private static function hasServiceProfile(Company $company): bool
     {
-        if ($company->business_type === 'service') {
+        if ($company->business_type === BusinessType::Service) {
             return true;
         }
 

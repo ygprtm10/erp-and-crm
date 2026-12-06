@@ -126,6 +126,11 @@ class PosCashierPage extends Page
     public string $orderNotes = '';
 
     /**
+     * Indicates whether the active tenant has subscribed to the inventory module for stock UI and validation.
+     */
+    public bool $has_inventory_module = false;
+
+    /**
      * Active pending Midtrans online payment state (Snap, Core API QRIS, or Core API VA) displayed after POS checkout.
      *
      * @var array{
@@ -212,11 +217,13 @@ class PosCashierPage extends Page
     }
 
     /**
-     * Initialize default accounting cash account selection if accounting is active.
+     * Initialize inventory module visibility and default accounting cash account selection on mount.
      */
     public function mount(): void
     {
         $tenant = Filament::getTenant();
+
+        $this->has_inventory_module = $this->hasInventoryModuleEnabled();
 
         if ($tenant instanceof Company && $tenant->hasActiveModule('accounting')) {
             $cashAccountId = Account::query()
@@ -232,6 +239,8 @@ class PosCashierPage extends Page
      */
     public function rendering(): void
     {
+        $this->has_inventory_module = $this->hasInventoryModuleEnabled();
+
         if ($this->pendingQrisPayment === null) {
             return;
         }
@@ -622,10 +631,14 @@ class PosCashierPage extends Page
             ->limit(36)
             ->get();
 
-        $stockByVariant = InventoryStock::query()
-            ->where('branch_id', $shift->branch_id)
-            ->whereIn('product_variant_id', $variants->pluck('id')->all())
-            ->pluck('quantity', 'product_variant_id');
+        $hasInventoryModule = $this->hasInventoryModuleEnabled();
+
+        $stockByVariant = $hasInventoryModule
+            ? InventoryStock::query()
+                ->where('branch_id', $shift->branch_id)
+                ->whereIn('product_variant_id', $variants->pluck('id')->all())
+                ->pluck('quantity', 'product_variant_id')
+            : collect();
 
         $pricingService = app(PricingCalculatorService::class);
         $items = [];
@@ -637,15 +650,16 @@ class PosCashierPage extends Page
 
             $pricing = $pricingService->calculateVariantPrice($variant);
             $hasDiscount = bccomp($pricing->discountAmount, '0.0000', self::MONEY_SCALE) > 0;
-            $trackStock = (bool) $variant->product->track_stock;
-            $rawQty = (string) ($stockByVariant[$variant->getKey()] ?? '0.00');
-            $isOutOfStock = $trackStock && bccomp($rawQty, '0.00', self::QUANTITY_SCALE) <= 0;
-            $isLowStock = $trackStock
+            $trackStock = $hasInventoryModule && (bool) $variant->product->track_stock;
+            $rawQty = $hasInventoryModule ? (string) ($stockByVariant[$variant->getKey()] ?? '0.00') : '0.00';
+            $isOutOfStock = $hasInventoryModule && $trackStock && bccomp($rawQty, '0.00', self::QUANTITY_SCALE) <= 0;
+            $isLowStock = $hasInventoryModule
+                && $trackStock
                 && ! $isOutOfStock
                 && bccomp($rawQty, self::LOW_STOCK_THRESHOLD, self::QUANTITY_SCALE) <= 0;
 
             $stockColor = match (true) {
-                ! $trackStock => 'gray',
+                ! $hasInventoryModule || ! $trackStock => 'gray',
                 $isOutOfStock => 'danger',
                 $isLowStock => 'warning',
                 default => 'success',
@@ -663,7 +677,7 @@ class PosCashierPage extends Page
                 'category_name' => $variant->product->category?->name,
                 'image_url' => $variant->product->getImageUrl(),
                 'initials' => $variant->product->getInitials(),
-                'stock_label' => $this->formatStockLabel($trackStock, $rawQty, $variant->unit->value),
+                'stock_label' => $hasInventoryModule ? $this->formatStockLabel($trackStock, $rawQty, $variant->unit->value) : '',
                 'stock_color' => $stockColor,
                 'is_low_stock' => $isLowStock,
                 'is_out_of_stock' => $isOutOfStock,
@@ -731,7 +745,8 @@ class PosCashierPage extends Page
             ->keyBy('id');
 
         $shift = $this->activeShift;
-        $stockByVariant = $shift instanceof PosShift
+        $hasInventoryModule = $this->hasInventoryModuleEnabled();
+        $stockByVariant = $hasInventoryModule && $shift instanceof PosShift
             ? InventoryStock::query()
                 ->where('branch_id', $shift->branch_id)
                 ->whereIn('product_variant_id', $variantIds)
@@ -763,10 +778,10 @@ class PosCashierPage extends Page
             $itemDiscountTotal = bcadd($itemDiscountTotal, $lineDiscount, self::MONEY_SCALE);
             $netItemsSubtotal = bcadd($netItemsSubtotal, $lineSubtotal, self::MONEY_SCALE);
 
-            $trackStock = (bool) $variant->product->track_stock;
-            $availableStock = (string) ($stockByVariant[$variant->getKey()] ?? '0.00');
+            $trackStock = $hasInventoryModule && (bool) $variant->product->track_stock;
+            $availableStock = $hasInventoryModule ? (string) ($stockByVariant[$variant->getKey()] ?? '0.00') : '0.00';
             $nextQty = bcadd($qty, '1.00', self::QUANTITY_SCALE);
-            $canIncrement = ! $trackStock || bccomp($nextQty, $availableStock, self::QUANTITY_SCALE) <= 0;
+            $canIncrement = ! $hasInventoryModule || ! $trackStock || bccomp($nextQty, $availableStock, self::QUANTITY_SCALE) <= 0;
             $canDecrement = $allowsDecimal
                 ? bccomp($qty, '0.01', self::QUANTITY_SCALE) > 0
                 : bccomp($qty, '1.00', self::QUANTITY_SCALE) > 0;
@@ -1581,10 +1596,25 @@ class PosCashierPage extends Page
     }
 
     /**
+     * Determine whether the active Filament tenant has subscribed to the inventory module.
+     */
+    private function hasInventoryModuleEnabled(): bool
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company && $tenant->hasActiveModule('inventory');
+    }
+
+    /**
      * Verify that the requested cart quantity does not exceed available branch stock for tracked products.
      */
     private function hasSufficientStockForQty(ProductVariant $variant, string $targetQty): bool
     {
+        /** Allow adding and incrementing any catalog item when the inventory module is inactive. */
+        if (! $this->hasInventoryModuleEnabled()) {
+            return true;
+        }
+
         if ($variant->product === null || ! (bool) $variant->product->track_stock) {
             return true;
         }

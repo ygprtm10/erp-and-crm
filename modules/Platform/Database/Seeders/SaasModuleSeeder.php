@@ -25,6 +25,12 @@ class SaasModuleSeeder extends Seeder
                 'required_modules' => null,
             ],
             [
+                'slug' => 'inventory',
+                'name' => 'Inventori & Stok',
+                'monthly_price' => '79000.0000',
+                'required_modules' => null,
+            ],
+            [
                 'slug' => 'pos',
                 'name' => 'Point of Sale (POS)',
                 'monthly_price' => '99000.0000',

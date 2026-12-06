@@ -18,6 +18,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
@@ -28,6 +29,7 @@ use Modules\Membership\Filament\Support\MembershipLabels;
 use Modules\Membership\Models\MemberCheckIn;
 use Modules\Membership\Models\MemberSubscription;
 use Modules\Membership\Services\MembershipCheckInService;
+use Modules\Membership\Support\MembershipUiContext;
 use UnitEnum;
 
 /**
@@ -37,7 +39,9 @@ use UnitEnum;
  */
 class MembershipCheckInPage extends Page
 {
-    use RequiresModule;
+    use RequiresModule {
+        canAccess as protected hasRequiredModuleAccess;
+    }
 
     /**
      * Livewire form state holding the scanned code and optional branch ID.
@@ -70,17 +74,22 @@ class MembershipCheckInPage extends Page
     protected string $view = 'membership::filament.pages.membership-check-in';
 
     /**
+     * Preserve the stable /membership-check-in-page route slug across dynamic industry labels.
+     */
+    protected static ?string $slug = 'membership-check-in-page';
+
+    /**
      * The sidebar navigation icon for this page.
      */
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQrCode;
 
     /**
-     * The navigation label displayed in the tenant sidebar.
+     * The fallback navigation label displayed in the tenant sidebar.
      */
     protected static ?string $navigationLabel = 'Meja Check-In Member';
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The fallback navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Membership';
 
@@ -90,7 +99,7 @@ class MembershipCheckInPage extends Page
     protected static ?int $navigationSort = 1;
 
     /**
-     * The page title displayed in the header.
+     * The fallback page title displayed in the header.
      */
     protected static ?string $title = 'Meja Check-In Member';
 
@@ -103,10 +112,56 @@ class MembershipCheckInPage extends Page
     }
 
     /**
+     * Allow access only when the membership module is active and the tenant profile supports check-in features.
+     */
+    public static function canAccess(): bool
+    {
+        if (! static::hasRequiredModuleAccess()) {
+            return false;
+        }
+
+        return MembershipUiContext::showCheckInFeatures(self::resolveTenant());
+    }
+
+    /**
+     * Register sidebar navigation only when the tenant has both membership access and check-in features enabled.
+     */
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canAccess() && parent::shouldRegisterNavigation();
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation group for the active tenant.
+     */
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return MembershipUiContext::navigationGroup(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation label for the active tenant.
+     */
+    public static function getNavigationLabel(): string
+    {
+        return MembershipUiContext::checkInPageNavigationLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware page title displayed in the Filament header.
+     */
+    public function getTitle(): string|Htmlable
+    {
+        return MembershipUiContext::checkInPageNavigationLabel(self::resolveTenant());
+    }
+
+    /**
      * Initialize the frontdesk check-in form with the active tenant's main branch.
      */
     public function mount(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $tenant = Filament::getTenant();
         $defaultBranchId = null;
 
@@ -450,6 +505,16 @@ class MembershipCheckInPage extends Page
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * Resolve the active Filament tenant company safely when evaluating navigation and access rules.
+     */
+    private static function resolveTenant(): ?Company
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company ? $tenant : null;
     }
 
     /**

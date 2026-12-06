@@ -44,6 +44,11 @@ class DeductOrderStockListener
             return;
         }
 
+        /** Skip stock deduction gracefully when the company has not subscribed to the inventory module. */
+        if (! $company->hasActiveModule('inventory')) {
+            return;
+        }
+
         /** Enforce order-level idempotency so replayed OrderPaid events never double-deduct stock. */
         $alreadyDeducted = StockMovement::query()
             ->withoutGlobalScope('company')

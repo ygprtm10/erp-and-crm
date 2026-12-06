@@ -116,7 +116,6 @@ class SidebarNavigationAuditTest extends TestCase
         /** Assert Core, Membership, Accounting, Web & Katalog, Billing, Settings, and Transaksi & Tagihan items are shown. */
         $this->assertSame(['Branches', 'Categories', 'Products', 'Vouchers'], array_keys($navigation['Master Data'] ?? []));
         $this->assertSame(['Contacts'], array_keys($navigation['CRM'] ?? []));
-        $this->assertSame(['Inventory Stocks'], array_keys($navigation['Inventori'] ?? []));
         $this->assertSame(['Tagihan & Transaksi', 'Verifikasi Pembayaran'], array_keys($navigation['Transaksi & Tagihan'] ?? []));
         $this->assertStringEndsWith('/app/gym-sehat/orders', $navigation['Transaksi & Tagihan']['Tagihan & Transaksi']);
         $this->assertStringEndsWith('/app/gym-sehat/payment-verifications', $navigation['Transaksi & Tagihan']['Verifikasi Pembayaran']);
@@ -125,8 +124,8 @@ class SidebarNavigationAuditTest extends TestCase
             array_keys($navigation['Akuntansi'] ?? []),
         );
         $this->assertSame(
-            ['Meja Check-In Member', 'Paket Membership', 'Langganan Member', 'Riwayat Check-In'],
-            array_keys($navigation['Membership'] ?? []),
+            ['Meja Check-In Gym', 'Paket Membership', 'Member Aktif', 'Riwayat Check-In'],
+            array_keys($navigation['Membership Gym'] ?? []),
         );
         $this->assertSame(['Pengaturan Website', 'Banner Storefront'], array_keys($navigation['Web & Katalog'] ?? []));
         $this->assertSame(['Active Modules'], array_keys($navigation['Billing'] ?? []));
@@ -135,8 +134,8 @@ class SidebarNavigationAuditTest extends TestCase
             array_keys($navigation['Settings'] ?? []),
         );
 
-        /** Assert POS, QR Order, KDS, HRIS, IoT, KPI, and Laundry groups are completely hidden. */
-        foreach (['Transaksi & POS', 'HRIS & Payroll', 'IoT Absensi', 'KPI Karyawan', 'Operasional Laundry'] as $forbiddenGroup) {
+        /** Assert Inventori, POS, QR Order, KDS, HRIS, IoT, KPI, and Laundry groups are completely hidden. */
+        foreach (['Inventori', 'Transaksi & POS', 'HRIS & Payroll', 'IoT Absensi', 'KPI Karyawan', 'Operasional Laundry'] as $forbiddenGroup) {
             $this->assertArrayNotHasKey($forbiddenGroup, $navigation);
         }
     }

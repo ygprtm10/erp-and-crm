@@ -6,6 +6,7 @@ namespace Modules\Membership\Filament\Resources\MemberSubscriptionResource\Pages
 
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Contracts\Support\Htmlable;
 use Modules\Membership\Filament\Resources\MemberSubscriptionResource;
 
 /**
@@ -17,6 +18,14 @@ class ListMemberSubscriptions extends ListRecords
      * The parent Filament resource class.
      */
     protected static string $resource = MemberSubscriptionResource::class;
+
+    /**
+     * Resolve the context-aware listing page title from the parent resource.
+     */
+    public function getTitle(): string|Htmlable
+    {
+        return MemberSubscriptionResource::getNavigationLabel();
+    }
 
     /**
      * Expose member enrollment and renewal action in the listing header.

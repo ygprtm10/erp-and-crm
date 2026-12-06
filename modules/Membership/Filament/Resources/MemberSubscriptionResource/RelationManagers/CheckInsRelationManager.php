@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Modules\Membership\Filament\Resources\MemberSubscriptionResource\RelationManagers;
 
+use App\Models\Company;
+use Filament\Facades\Filament;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Modules\Membership\Enums\CheckInMethod;
 use Modules\Membership\Filament\Support\MembershipLabels;
+use Modules\Membership\Support\MembershipUiContext;
 
 /**
  * Read-only audit trail of facility check-ins recorded under a member subscription.
@@ -22,9 +25,35 @@ class CheckInsRelationManager extends RelationManager
     protected static string $relationship = 'checkIns';
 
     /**
-     * The title displayed above the check-in history table.
+     * The fallback title displayed above the check-in history table.
      */
     protected static ?string $title = 'Riwayat Check-In Kunjungan';
+
+    /**
+     * Hide the check-in history relation manager for industry profiles that disable check-ins.
+     */
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        $tenant = Filament::getTenant();
+        $company = $tenant instanceof Company ? $tenant : null;
+
+        if (! MembershipUiContext::showCheckInFeatures($company)) {
+            return false;
+        }
+
+        return parent::canViewForRecord($ownerRecord, $pageClass);
+    }
+
+    /**
+     * Resolve the context-aware relation manager heading for the active tenant.
+     */
+    public static function getTitle(Model $ownerRecord, string $pageClass): string
+    {
+        $tenant = Filament::getTenant();
+        $company = $tenant instanceof Company ? $tenant : null;
+
+        return MembershipUiContext::checkInLogNavigationLabel($company);
+    }
 
     /**
      * Enforce strict read-only audit trail semantics.

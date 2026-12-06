@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
+use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Enums\MidtransCoreChannel;
@@ -50,7 +51,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Toko Maju',
                     'slug' => 'toko-maju',
-                    'business_type' => 'retail',
+                    'business_type' => BusinessType::Retail->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -64,7 +65,7 @@ class TenantDemoSeeder extends Seeder
                     'enable_bpjs_ketenagakerjaan' => false,
                 ],
                 'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223301', 'qris_nmid' => 'ID1020000000001'],
-                'module_slugs' => ['pos', 'accounting'],
+                'module_slugs' => ['pos', 'inventory', 'accounting'],
             ],
             [
                 'owner' => [
@@ -75,7 +76,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Gym Sehat',
                     'slug' => 'gym-sehat',
-                    'business_type' => 'gym',
+                    'business_type' => BusinessType::Gym->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
@@ -100,7 +101,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Kilat Laundry',
                     'slug' => 'kilat-laundry',
-                    'business_type' => 'laundry',
+                    'business_type' => BusinessType::Laundry->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -125,7 +126,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Kost Harmoni',
                     'slug' => 'kost-harmoni',
-                    'business_type' => 'property',
+                    'business_type' => BusinessType::Kost->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -150,7 +151,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Bimbel Cerdas',
                     'slug' => 'bimbel-cerdas',
-                    'business_type' => 'education',
+                    'business_type' => BusinessType::Bimbel->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
@@ -175,7 +176,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'PT Sinergi Karya',
                     'slug' => 'sinergi-karya',
-                    'business_type' => 'corporate',
+                    'business_type' => BusinessType::Office->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
@@ -200,7 +201,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Prima Service',
                     'slug' => 'prima-service',
-                    'business_type' => 'service',
+                    'business_type' => BusinessType::Service->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -214,7 +215,7 @@ class TenantDemoSeeder extends Seeder
                     'enable_bpjs_ketenagakerjaan' => false,
                 ],
                 'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223307', 'qris_nmid' => 'ID1020000000007'],
-                'module_slugs' => ['accounting', 'web', 'hris', 'kpi'],
+                'module_slugs' => ['inventory', 'accounting', 'web', 'hris', 'kpi'],
             ],
             [
                 'owner' => [
@@ -225,7 +226,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Kopi Nusantara',
                     'slug' => 'kopi-nusantara',
-                    'business_type' => 'fnb',
+                    'business_type' => BusinessType::Fnb->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -239,7 +240,7 @@ class TenantDemoSeeder extends Seeder
                     'enable_bpjs_ketenagakerjaan' => false,
                 ],
                 'bank' => ['bank_name' => 'BRI', 'account_number' => '1100223308', 'qris_nmid' => 'ID1020000000008'],
-                'module_slugs' => ['pos', 'qr_order', 'accounting', 'web', 'hris'],
+                'module_slugs' => ['pos', 'qr_order', 'inventory', 'accounting', 'web', 'hris'],
             ],
             [
                 'owner' => [
@@ -250,7 +251,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Gaya Studio',
                     'slug' => 'gaya-studio',
-                    'business_type' => 'salon',
+                    'business_type' => BusinessType::Retail->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -264,7 +265,7 @@ class TenantDemoSeeder extends Seeder
                     'enable_bpjs_ketenagakerjaan' => false,
                 ],
                 'bank' => ['bank_name' => 'BNI', 'account_number' => '1100223309', 'qris_nmid' => 'ID1020000000009'],
-                'module_slugs' => ['pos', 'membership', 'hris', 'kpi', 'accounting', 'web'],
+                'module_slugs' => ['pos', 'inventory', 'membership', 'hris', 'kpi', 'accounting', 'web'],
             ],
             [
                 'owner' => [
@@ -275,7 +276,7 @@ class TenantDemoSeeder extends Seeder
                 'company' => [
                     'name' => 'Nusantara Group',
                     'slug' => 'nusantara-group',
-                    'business_type' => 'enterprise',
+                    'business_type' => BusinessType::Hybrid->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
@@ -291,6 +292,7 @@ class TenantDemoSeeder extends Seeder
                 'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223310', 'qris_nmid' => 'ID1020000000010'],
                 'module_slugs' => [
                     'accounting',
+                    'inventory',
                     'pos',
                     'qr_order',
                     'hris',

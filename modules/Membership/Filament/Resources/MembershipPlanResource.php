@@ -31,6 +31,7 @@ use Modules\Membership\Filament\Resources\MembershipPlanResource\Pages\EditMembe
 use Modules\Membership\Filament\Resources\MembershipPlanResource\Pages\ListMembershipPlans;
 use Modules\Membership\Filament\Support\MembershipLabels;
 use Modules\Membership\Models\MembershipPlan;
+use Modules\Membership\Support\MembershipUiContext;
 use UnitEnum;
 
 /**
@@ -46,17 +47,22 @@ class MembershipPlanResource extends Resource
     protected static ?string $model = MembershipPlan::class;
 
     /**
+     * Preserve the stable /membership-plans route slug across dynamic industry labels.
+     */
+    protected static ?string $slug = 'membership-plans';
+
+    /**
      * The sidebar navigation icon for this resource.
      */
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedIdentification;
 
     /**
-     * The navigation label displayed in the tenant sidebar.
+     * The fallback navigation label displayed in the tenant sidebar.
      */
     protected static ?string $navigationLabel = 'Paket Membership';
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The fallback navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Membership';
 
@@ -74,60 +80,95 @@ class MembershipPlanResource extends Resource
     }
 
     /**
+     * Resolve the context-aware sidebar navigation group for the active tenant.
+     */
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return MembershipUiContext::navigationGroup(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation label for the active tenant.
+     */
+    public static function getNavigationLabel(): string
+    {
+        return MembershipUiContext::packageNavigationLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware singular model label for the active tenant.
+     */
+    public static function getModelLabel(): string
+    {
+        return MembershipUiContext::packageModelLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware plural model label for the active tenant.
+     */
+    public static function getPluralModelLabel(): string
+    {
+        return MembershipUiContext::packageNavigationLabel(self::resolveTenant());
+    }
+
+    /**
      * Define the membership plan create/edit form schema.
      */
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('Konfigurasi Paket Membership')
+                Section::make(static fn (): string => 'Konfigurasi '.MembershipUiContext::packageModelLabel(self::resolveTenant()))
                     ->columns(2)
                     ->schema([
                         TextInput::make('code')
-                            ->label('Kode Paket')
+                            ->label(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Kode Tipe Kamar' : 'Kode Paket')
                             ->required()
                             ->scopedUnique(ignoreRecord: true)
                             ->maxLength(50)
-                            ->placeholder('GYM-MONTHLY-30'),
+                            ->placeholder(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'KOST-AC-30' : 'GYM-MONTHLY-30'),
                         TextInput::make('name')
-                            ->label('Nama Paket')
+                            ->label(static fn (): string => 'Nama '.MembershipUiContext::packageModelLabel(self::resolveTenant()))
                             ->required()
                             ->maxLength(150)
-                            ->placeholder('Paket Bulanan 30 Hari'),
+                            ->placeholder(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Kamar AC Standar (30 Hari)' : 'Paket Bulanan 30 Hari'),
                         Select::make('plan_type')
                             ->label('Tipe Paket')
                             ->required()
                             ->live()
                             ->default(MembershipPlanType::Duration->value)
-                            ->options(MembershipLabels::planTypeOptions()),
+                            ->options(MembershipLabels::planTypeOptions())
+                            ->hidden(static fn (): bool => MembershipUiContext::isKost(self::resolveTenant()))
+                            ->dehydrated(),
                         TextInput::make('price')
-                            ->label('Harga Paket')
+                            ->label(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Tarif Sewa' : 'Harga Paket')
                             ->numeric()
                             ->required()
                             ->minValue(0)
                             ->prefix('Rp'),
                         TextInput::make('duration_days')
-                            ->label('Durasi Masa Aktif')
+                            ->label(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Durasi Sewa' : 'Durasi Masa Aktif')
+                            ->helperText(static fn (): ?string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Contoh: 30 hari untuk sewa bulanan atau 90 hari untuk triwulan.' : null)
                             ->numeric()
                             ->minValue(1)
                             ->suffix('hari')
-                            ->visible(static fn (Get $get): bool => self::requiresDuration($get('plan_type')))
-                            ->required(static fn (Get $get): bool => self::requiresDuration($get('plan_type')))
+                            ->visible(static fn (Get $get): bool => MembershipUiContext::isKost(self::resolveTenant()) || self::requiresDuration($get('plan_type')))
+                            ->required(static fn (Get $get): bool => MembershipUiContext::isKost(self::resolveTenant()) || self::requiresDuration($get('plan_type')))
                             ->dehydratedWhenHidden(false),
                         TextInput::make('visit_quota')
-                            ->label('Kuota Kunjungan')
+                            ->label(static fn (): string => MembershipUiContext::quotaLabel(self::resolveTenant()))
                             ->numeric()
                             ->minValue(1)
                             ->suffix('kali')
-                            ->visible(static fn (Get $get): bool => self::requiresVisitQuota($get('plan_type')))
-                            ->required(static fn (Get $get): bool => self::requiresVisitQuota($get('plan_type')))
+                            ->visible(static fn (Get $get): bool => MembershipUiContext::showQuotaColumn(self::resolveTenant()) && self::requiresVisitQuota($get('plan_type')))
+                            ->required(static fn (Get $get): bool => MembershipUiContext::showQuotaColumn(self::resolveTenant()) && self::requiresVisitQuota($get('plan_type')))
                             ->dehydratedWhenHidden(false),
                         Select::make('product_variant_id')
                             ->label('Tautan Varian Produk Penjualan (Opsional)')
                             ->searchable()
                             ->preload()
                             ->nullable()
-                            ->helperText('Jika ditautkan, pembayaran lunas atas varian produk ini otomatis mengaktifkan atau memperpanjang membership.')
+                            ->helperText('Jika ditautkan, pembayaran lunas atas varian produk ini otomatis mengaktifkan atau memperpanjang masa aktif.')
                             ->options(static function (): array {
                                 $tenant = Filament::getTenant();
 
@@ -154,20 +195,22 @@ class MembershipPlanResource extends Resource
                         Toggle::make('allow_freeze')
                             ->label('Izinkan Freeze / Cuti Keanggotaan')
                             ->live()
-                            ->default(false),
+                            ->default(false)
+                            ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant()))
+                            ->dehydrated(),
                         TextInput::make('max_freeze_days')
                             ->label('Maksimal Hari Freeze')
                             ->numeric()
                             ->minValue(0)
                             ->default(0)
                             ->suffix('hari')
-                            ->visible(static fn (Get $get): bool => (bool) $get('allow_freeze'))
-                            ->required(static fn (Get $get): bool => (bool) $get('allow_freeze')),
+                            ->visible(static fn (Get $get): bool => ! MembershipUiContext::isKost(self::resolveTenant()) && (bool) $get('allow_freeze'))
+                            ->required(static fn (Get $get): bool => ! MembershipUiContext::isKost(self::resolveTenant()) && (bool) $get('allow_freeze')),
                         Toggle::make('is_active')
-                            ->label('Paket Aktif')
+                            ->label(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Tipe Kamar Aktif' : 'Paket Aktif')
                             ->default(true),
                         Textarea::make('description')
-                            ->label('Deskripsi Manfaat Paket')
+                            ->label(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Fasilitas & Keterangan Kamar' : 'Deskripsi Manfaat Paket')
                             ->rows(2)
                             ->columnSpanFull(),
                     ]),
@@ -188,14 +231,15 @@ class MembershipPlanResource extends Resource
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('name')
-                    ->label('Nama Paket')
+                    ->label(static fn (): string => 'Nama '.MembershipUiContext::packageModelLabel(self::resolveTenant()))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('plan_type')
                     ->label('Tipe')
                     ->badge()
                     ->formatStateUsing(static fn (MembershipPlanType $state): string => MembershipLabels::planTypeLabel($state))
-                    ->color(static fn (MembershipPlanType $state): string => MembershipLabels::planTypeColor($state)),
+                    ->color(static fn (MembershipPlanType $state): string => MembershipLabels::planTypeColor($state))
+                    ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant())),
                 TextColumn::make('duration_days')
                     ->label('Durasi')
                     ->suffix(' hari')
@@ -204,21 +248,23 @@ class MembershipPlanResource extends Resource
                     ->extraAttributes(['class' => 'tabular-nums'])
                     ->sortable(),
                 TextColumn::make('visit_quota')
-                    ->label('Kuota')
+                    ->label(static fn (): string => MembershipUiContext::quotaLabel(self::resolveTenant()))
                     ->suffix(' kali')
                     ->placeholder('Unlimited')
                     ->alignEnd()
                     ->extraAttributes(['class' => 'tabular-nums'])
-                    ->sortable(),
+                    ->sortable()
+                    ->visible(static fn (): bool => MembershipUiContext::showQuotaColumn(self::resolveTenant())),
                 TextColumn::make('price')
-                    ->label('Harga')
+                    ->label(static fn (): string => MembershipUiContext::isKost(self::resolveTenant()) ? 'Tarif' : 'Harga')
                     ->money('IDR')
                     ->alignEnd()
                     ->extraAttributes(['class' => 'tabular-nums'])
                     ->sortable(),
                 IconColumn::make('allow_freeze')
                     ->label('Freeze')
-                    ->boolean(),
+                    ->boolean()
+                    ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant())),
                 TextColumn::make('productVariant.sku')
                     ->label('SKU Produk')
                     ->badge()
@@ -231,9 +277,11 @@ class MembershipPlanResource extends Resource
             ->filters([
                 SelectFilter::make('plan_type')
                     ->label('Tipe Paket')
-                    ->options(MembershipLabels::planTypeOptions()),
+                    ->options(MembershipLabels::planTypeOptions())
+                    ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant())),
                 TernaryFilter::make('allow_freeze')
-                    ->label('Izinkan Freeze'),
+                    ->label('Izinkan Freeze')
+                    ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant())),
                 TernaryFilter::make('is_active')
                     ->label('Status Aktif'),
             ])
@@ -266,6 +314,16 @@ class MembershipPlanResource extends Resource
         $value = $planType instanceof MembershipPlanType ? $planType->value : (string) $planType;
 
         return in_array($value, [MembershipPlanType::Duration->value, MembershipPlanType::Hybrid->value], true);
+    }
+
+    /**
+     * Resolve the active Filament tenant company safely when rendering UI components.
+     */
+    private static function resolveTenant(): ?Company
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company ? $tenant : null;
     }
 
     /**

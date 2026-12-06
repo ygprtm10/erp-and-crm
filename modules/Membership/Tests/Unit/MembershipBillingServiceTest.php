@@ -25,6 +25,7 @@ use Modules\Membership\Models\MemberSubscription;
 use Modules\Membership\Services\MembershipBillingService;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Database\Seeders\SaasModuleSeeder;
+use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Enums\WhatsAppEventType;
@@ -515,7 +516,7 @@ class MembershipBillingServiceTest extends TestCase
         $company = Company::factory()->create([
             'name' => $name,
             'slug' => $slug,
-            'business_type' => 'membership',
+            'business_type' => BusinessType::Hybrid->value,
             'is_active' => true,
         ]);
 

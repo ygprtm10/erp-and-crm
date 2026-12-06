@@ -103,28 +103,30 @@ class PostOrderRevenueJournalListener
             }
         }
 
-        /** Accumulate Debit COGS and Credit Inventory lines for stock-tracked items with positive cost. */
-        $defaultCogsId = (int) $systemAccounts['5101']->getKey();
-        $defaultInventoryId = (int) $systemAccounts['1201']->getKey();
+        /** Accumulate Debit COGS and Credit Inventory lines for stock-tracked items only when the inventory module is active. */
+        if ($company->hasActiveModule('inventory')) {
+            $defaultCogsId = (int) $systemAccounts['5101']->getKey();
+            $defaultInventoryId = (int) $systemAccounts['1201']->getKey();
 
-        foreach ($order->items as $item) {
-            $product = $item->variant?->product;
+            foreach ($order->items as $item) {
+                $product = $item->variant?->product;
 
-            if ($product === null || ! $product->track_stock) {
-                continue;
+                if ($product === null || ! $product->track_stock) {
+                    continue;
+                }
+
+                $cogsAmount = bcmul((string) $item->qty, (string) $item->cost_price_snapshot, self::MONEY_SCALE);
+
+                if (bccomp($cogsAmount, '0.0000', self::MONEY_SCALE) <= 0) {
+                    continue;
+                }
+
+                $cogsAccountId = $this->resolveValidCompanyAccountId($company, $product->cogs_account_id, $defaultCogsId);
+                $inventoryAccountId = $this->resolveValidCompanyAccountId($company, $product->inventory_account_id, $defaultInventoryId);
+
+                $this->addBucketAmount($debitBuckets, $cogsAccountId, $cogsAmount);
+                $this->addBucketAmount($creditBuckets, $inventoryAccountId, $cogsAmount);
             }
-
-            $cogsAmount = bcmul((string) $item->qty, (string) $item->cost_price_snapshot, self::MONEY_SCALE);
-
-            if (bccomp($cogsAmount, '0.0000', self::MONEY_SCALE) <= 0) {
-                continue;
-            }
-
-            $cogsAccountId = $this->resolveValidCompanyAccountId($company, $product->cogs_account_id, $defaultCogsId);
-            $inventoryAccountId = $this->resolveValidCompanyAccountId($company, $product->inventory_account_id, $defaultInventoryId);
-
-            $this->addBucketAmount($debitBuckets, $cogsAccountId, $cogsAmount);
-            $this->addBucketAmount($creditBuckets, $inventoryAccountId, $cogsAmount);
         }
 
         $journalItems = [];

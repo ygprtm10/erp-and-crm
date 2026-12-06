@@ -95,7 +95,8 @@ class ProductResource extends Resource
                             ]),
                         Toggle::make('track_stock')
                             ->label('Track Stock')
-                            ->default(true),
+                            ->default(static fn (): bool => static::hasInventoryModule())
+                            ->visible(static fn (): bool => static::hasInventoryModule()),
                         Toggle::make('show_on_web')
                             ->label('Show on Public Web')
                             ->default(false),
@@ -133,6 +134,16 @@ class ProductResource extends Resource
                             ->options(static fn (): array => static::getTenantAccountOptions(AccountType::Asset)),
                     ]),
             ]);
+    }
+
+    /**
+     * Determine whether the active Filament tenant has subscribed to the inventory module.
+     */
+    private static function hasInventoryModule(): bool
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company && $tenant->hasActiveModule('inventory');
     }
 
     /**
@@ -176,7 +187,8 @@ class ProductResource extends Resource
                     ->formatStateUsing(static fn (ProductType $state): string => ucfirst($state->value)),
                 IconColumn::make('track_stock')
                     ->label('Stock Tracked')
-                    ->boolean(),
+                    ->boolean()
+                    ->visible(static fn (): bool => static::hasInventoryModule()),
                 IconColumn::make('show_on_web')
                     ->label('Web')
                     ->boolean(),

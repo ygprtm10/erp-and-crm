@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
+use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Models\Voucher;
 use Modules\Core\Services\PricingCalculatorService;
@@ -106,6 +107,7 @@ class OrderCreationService
             }
 
             $preparedLines = $this->prepareOrderLines($company, $items);
+            $this->assertSufficientInventoryStock($company, $branch, $preparedLines);
 
             $grossSubtotal = '0.0000';
             $itemDiscountTotal = '0.0000';
@@ -320,6 +322,8 @@ class OrderCreationService
      * @param  list<array{product_variant_id: int, qty: string|int|float, notes?: string|null, kitchen_status?: KitchenStatus|string|null}>  $items
      * @return list<array{
      *     product_variant_id: int,
+     *     sku: string,
+     *     track_stock: bool,
      *     item_name_snapshot: string,
      *     qty: string,
      *     unit_snapshot: string,
@@ -376,6 +380,8 @@ class OrderCreationService
 
             $prepared[] = [
                 'product_variant_id' => (int) $variant->getKey(),
+                'sku' => (string) $variant->sku,
+                'track_stock' => (bool) $variant->product->track_stock,
                 'item_name_snapshot' => $itemNameSnapshot,
                 'qty' => $qty,
                 'unit_snapshot' => $variant->unit->value,
@@ -390,6 +396,62 @@ class OrderCreationService
         }
 
         return $prepared;
+    }
+
+    /**
+     * Validate available branch stock for tracked items strictly when the inventory module is active for the company.
+     *
+     * @param  list<array{
+     *     product_variant_id: int,
+     *     sku: string,
+     *     track_stock: bool,
+     *     qty: string
+     * }>  $preparedLines
+     */
+    private function assertSufficientInventoryStock(Company $company, Branch $branch, array $preparedLines): void
+    {
+        /** Bypass inventory validation gracefully when the tenant has not subscribed to the inventory module. */
+        if (! $company->hasActiveModule('inventory')) {
+            return;
+        }
+
+        $requestedByVariant = [];
+        $skuByVariant = [];
+
+        foreach ($preparedLines as $line) {
+            if (! $line['track_stock']) {
+                continue;
+            }
+
+            $variantId = $line['product_variant_id'];
+            $requestedByVariant[$variantId] = bcadd(
+                $requestedByVariant[$variantId] ?? '0.00',
+                $line['qty'],
+                self::QUANTITY_SCALE,
+            );
+            $skuByVariant[$variantId] = $line['sku'];
+        }
+
+        if ($requestedByVariant === []) {
+            return;
+        }
+
+        $stockByVariant = InventoryStock::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->where('branch_id', $branch->getKey())
+            ->whereIn('product_variant_id', array_keys($requestedByVariant))
+            ->pluck('quantity', 'product_variant_id');
+
+        foreach ($requestedByVariant as $variantId => $requestedQty) {
+            $availableQty = bcadd((string) ($stockByVariant[$variantId] ?? '0.00'), '0', self::QUANTITY_SCALE);
+
+            if (bccomp($availableQty, $requestedQty, self::QUANTITY_SCALE) < 0) {
+                throw new DomainException(
+                    "Stok cabang untuk SKU [{$skuByVariant[$variantId]}] tidak mencukupi (tersedia: {$availableQty}, diminta: {$requestedQty}).",
+                );
+            }
+        }
     }
 
     /**

@@ -520,12 +520,14 @@
                                                 </div>
                                             @endif
 
-                                            <!-- Native Filament stock badge positioned cleanly at top-right without extra wrapper box -->
-                                            <div class="absolute top-2.5 right-2.5">
-                                                <x-filament::badge :color="$item['stock_color']" size="sm">
-                                                    {{ $item['stock_label'] }}
-                                                </x-filament::badge>
-                                            </div>
+                                            @if ($this->has_inventory_module)
+                                                <!-- Native Filament stock badge positioned cleanly at top-right without extra wrapper box -->
+                                                <div class="absolute top-2.5 right-2.5">
+                                                    <x-filament::badge :color="$item['stock_color']" size="sm">
+                                                        {{ $item['stock_label'] }}
+                                                    </x-filament::badge>
+                                                </div>
+                                            @endif
                                         </div>
 
                                         <!-- Product title, variant/SKU sub-line, pricing, and full-width add action -->
@@ -557,7 +559,7 @@
 
                                                 <x-filament::button
                                                     wire:click="addToCart({{ $item['variant_id'] }})"
-                                                    :disabled="$item['is_out_of_stock']"
+                                                    :disabled="$this->has_inventory_module && $item['is_out_of_stock']"
                                                     icon="heroicon-m-plus"
                                                     color="primary"
                                                     size="sm"

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Core\Filament\Resources;
 
+use App\Concerns\RequiresModule;
 use App\Models\Company;
 use BackedEnum;
 use DomainException;
@@ -40,6 +41,8 @@ use UnitEnum;
  */
 class InventoryStockResource extends Resource
 {
+    use RequiresModule;
+
     /**
      * The Eloquent model managed by this resource.
      */
@@ -59,6 +62,14 @@ class InventoryStockResource extends Resource
      * The navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Inventori';
+
+    /**
+     * Return the required module slug controlling access to inventory management.
+     */
+    public static function requiredModuleSlug(): string
+    {
+        return 'inventory';
+    }
 
     /**
      * Disable direct form creation so stock balances only change via StockMovementService.

@@ -32,14 +32,14 @@ class SaasBundleSeeder extends Seeder
                 'name' => 'Paket Warung & Retail',
                 'monthly_price' => '199000.0000',
                 'annual_price' => '1990000.0000',
-                'module_slugs' => ['pos', 'accounting'],
+                'module_slugs' => ['pos', 'inventory', 'accounting'],
             ],
             [
                 'slug' => 'paket-kafe-fnb',
                 'name' => 'Paket Kafe & F&B',
                 'monthly_price' => '399000.0000',
                 'annual_price' => '3990000.0000',
-                'module_slugs' => ['pos', 'qr_order', 'accounting', 'web', 'hris'],
+                'module_slugs' => ['pos', 'qr_order', 'inventory', 'accounting', 'web', 'hris'],
             ],
             [
                 'slug' => 'paket-laundry',
@@ -81,14 +81,14 @@ class SaasBundleSeeder extends Seeder
                 'name' => 'Paket Jasa & Agensi',
                 'monthly_price' => '349000.0000',
                 'annual_price' => '3490000.0000',
-                'module_slugs' => ['accounting', 'web', 'hris', 'kpi'],
+                'module_slugs' => ['inventory', 'accounting', 'web', 'hris', 'kpi'],
             ],
             [
                 'slug' => 'paket-salon-barbershop',
                 'name' => 'Paket Salon & Barbershop',
                 'monthly_price' => '499000.0000',
                 'annual_price' => '4990000.0000',
-                'module_slugs' => ['pos', 'membership', 'hris', 'kpi', 'accounting', 'web'],
+                'module_slugs' => ['pos', 'inventory', 'membership', 'hris', 'kpi', 'accounting', 'web'],
             ],
             [
                 'slug' => 'paket-all-in-one',
@@ -97,6 +97,7 @@ class SaasBundleSeeder extends Seeder
                 'annual_price' => '6990000.0000',
                 'module_slugs' => [
                     'accounting',
+                    'inventory',
                     'pos',
                     'qr_order',
                     'hris',

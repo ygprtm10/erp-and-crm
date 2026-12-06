@@ -57,6 +57,7 @@ use Modules\Membership\Services\MembershipBillingService;
 use Modules\Membership\Services\MembershipCheckInService;
 use Modules\Membership\Services\MembershipFreezeService;
 use Modules\Membership\Services\MembershipSubscriptionService;
+use Modules\Membership\Support\MembershipUiContext;
 use Modules\Platform\Enums\WhatsAppLogStatus;
 use Modules\Transaction\Enums\PaymentMethod;
 use Modules\Transaction\Models\Order;
@@ -75,17 +76,22 @@ class MemberSubscriptionResource extends Resource
     protected static ?string $model = MemberSubscription::class;
 
     /**
+     * Preserve the stable /member-subscriptions route slug across dynamic industry labels.
+     */
+    protected static ?string $slug = 'member-subscriptions';
+
+    /**
      * The sidebar navigation icon for this resource.
      */
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
 
     /**
-     * The navigation label displayed in the tenant sidebar.
+     * The fallback navigation label displayed in the tenant sidebar.
      */
     protected static ?string $navigationLabel = 'Langganan Member';
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The fallback navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Membership';
 
@@ -100,6 +106,38 @@ class MemberSubscriptionResource extends Resource
     public static function requiredModuleSlug(): string
     {
         return 'membership';
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation group for the active tenant.
+     */
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return MembershipUiContext::navigationGroup(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation label for the active tenant.
+     */
+    public static function getNavigationLabel(): string
+    {
+        return MembershipUiContext::subscriptionNavigationLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware singular model label for the active tenant.
+     */
+    public static function getModelLabel(): string
+    {
+        return MembershipUiContext::subscriptionModelLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware plural model label for the active tenant.
+     */
+    public static function getPluralModelLabel(): string
+    {
+        return MembershipUiContext::subscriptionNavigationLabel(self::resolveTenant());
     }
 
     /**
@@ -133,23 +171,25 @@ class MemberSubscriptionResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('Informasi Keanggotaan Member')
+                Section::make(static fn (): string => 'Informasi '.MembershipUiContext::subscriptionModelLabel(self::resolveTenant()))
                     ->columns(3)
                     ->schema([
                         TextEntry::make('member_code')
-                            ->label('Kode Member')
+                            ->label('Kode')
                             ->badge()
                             ->copyable(),
                         TextEntry::make('contact.name')
-                            ->label('Nama Member'),
+                            ->label(static fn (): string => MembershipUiContext::memberContactLabel(self::resolveTenant())),
                         TextEntry::make('contact.phone')
                             ->label('No. Telepon')
                             ->placeholder('-'),
                         TextEntry::make('plan.name')
-                            ->label('Paket Membership'),
+                            ->label(static fn (): string => MembershipUiContext::packageModelLabel(self::resolveTenant())),
                         TextEntry::make('unit_label')
-                            ->label('Unit / Kamar / Kelas')
-                            ->placeholder('-'),
+                            ->label(static fn (): string => MembershipUiContext::unitFieldLabel(self::resolveTenant()))
+                            ->state(static fn (MemberSubscription $record): ?string => $record->unit_label ?? $record->notes)
+                            ->placeholder('-')
+                            ->visible(static fn (): bool => MembershipUiContext::showUnitField(self::resolveTenant())),
                         TextEntry::make('status')
                             ->label('Status')
                             ->badge()
@@ -173,26 +213,31 @@ class MemberSubscriptionResource extends Resource
                         TextEntry::make('qr_token')
                             ->label('Token QR Check-In')
                             ->fontFamily('mono')
-                            ->copyable(),
+                            ->copyable()
+                            ->visible(static fn (): bool => MembershipUiContext::showCheckInFeatures(self::resolveTenant())),
                     ]),
-                Section::make('Saldo Kuota & Riwayat Freeze')
+                Section::make(static fn (): string => MembershipUiContext::showQuotaColumn(self::resolveTenant()) ? 'Saldo Kuota & Riwayat Freeze' : 'Catatan & Riwayat')
                     ->columns(4)
                     ->schema([
                         TextEntry::make('remaining_visits')
-                            ->label('Sisa Kunjungan')
+                            ->label(static fn (): string => MembershipUiContext::quotaLabel(self::resolveTenant()))
                             ->placeholder('Unlimited')
-                            ->extraAttributes(['class' => 'tabular-nums']),
+                            ->extraAttributes(['class' => 'tabular-nums'])
+                            ->visible(static fn (): bool => MembershipUiContext::showQuotaColumn(self::resolveTenant())),
                         TextEntry::make('total_visits_used')
                             ->label('Total Kunjungan')
-                            ->extraAttributes(['class' => 'tabular-nums']),
+                            ->extraAttributes(['class' => 'tabular-nums'])
+                            ->visible(static fn (): bool => MembershipUiContext::showCheckInFeatures(self::resolveTenant())),
                         TextEntry::make('total_frozen_days')
                             ->label('Total Hari Freeze')
                             ->suffix(' hari')
-                            ->extraAttributes(['class' => 'tabular-nums']),
+                            ->extraAttributes(['class' => 'tabular-nums'])
+                            ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant())),
                         TextEntry::make('freeze_ends_at')
                             ->label('Rencana Selesai Freeze')
                             ->dateTime('d M Y H:i')
-                            ->placeholder('-'),
+                            ->placeholder('-')
+                            ->visible(static fn (): bool => ! MembershipUiContext::isKost(self::resolveTenant())),
                         TextEntry::make('notes')
                             ->label('Catatan')
                             ->placeholder('-')
@@ -211,22 +256,26 @@ class MemberSubscriptionResource extends Resource
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('member_code')
-                    ->label('Kode Member')
+                    ->label('Kode')
                     ->badge()
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('contact.name')
-                    ->label('Nama Member')
+                    ->label(static fn (): string => MembershipUiContext::memberContactLabel(self::resolveTenant()))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('plan.name')
-                    ->label('Paket')
+                    ->label(static fn (): string => MembershipUiContext::packageModelLabel(self::resolveTenant()))
                     ->sortable(),
                 TextColumn::make('unit_label')
-                    ->label('Unit / Kamar / Kelas')
+                    ->label(static fn (): string => MembershipUiContext::unitFieldLabel(self::resolveTenant()))
+                    ->state(static fn (MemberSubscription $record): ?string => $record->unit_label ?? $record->notes)
                     ->placeholder('-')
-                    ->searchable()
-                    ->toggleable(),
+                    ->searchable(query: static fn (Builder $query, string $search): Builder => $query->where(static function (Builder $subQuery) use ($search): void {
+                        $subQuery->where('unit_label', 'like', "%{$search}%")
+                            ->orWhere('notes', 'like', "%{$search}%");
+                    }))
+                    ->visible(static fn (): bool => MembershipUiContext::showUnitField(self::resolveTenant())),
                 TextColumn::make('status')
                     ->label('Status')
                     ->badge()
@@ -246,18 +295,20 @@ class MemberSubscriptionResource extends Resource
                     ->extraAttributes(['class' => 'tabular-nums'])
                     ->sortable(),
                 TextColumn::make('remaining_visits')
-                    ->label('Sisa Kunjungan')
+                    ->label(static fn (): string => MembershipUiContext::quotaLabel(self::resolveTenant()))
                     ->numeric()
                     ->placeholder('Unlimited')
                     ->alignEnd()
                     ->extraAttributes(['class' => 'tabular-nums'])
-                    ->sortable(),
+                    ->sortable()
+                    ->visible(static fn (): bool => MembershipUiContext::showQuotaColumn(self::resolveTenant())),
                 TextColumn::make('total_visits_used')
                     ->label('Total Kunjungan')
                     ->numeric()
                     ->alignEnd()
                     ->extraAttributes(['class' => 'tabular-nums'])
-                    ->sortable(),
+                    ->sortable()
+                    ->visible(static fn (): bool => MembershipUiContext::showCheckInFeatures(self::resolveTenant())),
                 TextColumn::make('branch.name')
                     ->label('Cabang')
                     ->placeholder('-')
@@ -268,7 +319,7 @@ class MemberSubscriptionResource extends Resource
                     ->label('Status')
                     ->options(MembershipLabels::statusOptions()),
                 SelectFilter::make('membership_plan_id')
-                    ->label('Paket Membership')
+                    ->label(static fn (): string => MembershipUiContext::packageModelLabel(self::resolveTenant()))
                     ->relationship('plan', 'name'),
                 Filter::make('expiring_soon')
                     ->label('Akan Habis <= 7 Hari')
@@ -470,10 +521,11 @@ class MemberSubscriptionResource extends Resource
                             ->all();
                     }),
                 TextInput::make('unit_label')
-                    ->label('Label Unit / Kamar / Kelas (Opsional)')
-                    ->placeholder('Misal: Kamar A-101 / Kelas Privat Matematika')
+                    ->label(static fn (): string => MembershipUiContext::unitFieldLabel(self::resolveTenant()).' (Opsional)')
+                    ->placeholder(static fn (): string => MembershipUiContext::unitFieldPlaceholder(self::resolveTenant()))
                     ->maxLength(100)
-                    ->nullable(),
+                    ->nullable()
+                    ->visible(static fn (): bool => MembershipUiContext::showUnitField(self::resolveTenant())),
                 DatePicker::make('start_date')
                     ->label('Tanggal Mulai Aktif')
                     ->native(false)
@@ -633,12 +685,13 @@ class MemberSubscriptionResource extends Resource
     public static function getRegisterOrRenewAction(): Action
     {
         return Action::make('registerOrRenewMember')
-            ->label('Aktivasi / Perpanjang Langsung')
+            ->label(static fn (): string => MembershipUiContext::registerActionLabel(self::resolveTenant()))
+            ->modalHeading(static fn (): string => MembershipUiContext::registerActionLabel(self::resolveTenant()))
             ->icon(Heroicon::OutlinedBolt)
             ->color('gray')
             ->schema([
                 Select::make('contact_id')
-                    ->label('Kontak Member')
+                    ->label(static fn (): string => MembershipUiContext::memberContactLabel(self::resolveTenant()))
                     ->searchable()
                     ->required()
                     ->options(static function (): array {
@@ -658,7 +711,7 @@ class MemberSubscriptionResource extends Resource
                             ->all();
                     }),
                 Select::make('membership_plan_id')
-                    ->label('Paket Membership')
+                    ->label(static fn (): string => MembershipUiContext::packageModelLabel(self::resolveTenant()))
                     ->searchable()
                     ->required()
                     ->options(static function (): array {
@@ -682,6 +735,12 @@ class MemberSubscriptionResource extends Resource
                             ])
                             ->all();
                     }),
+                TextInput::make('unit_label')
+                    ->label(static fn (): string => MembershipUiContext::unitFieldLabel(self::resolveTenant()))
+                    ->placeholder(static fn (): string => MembershipUiContext::unitFieldPlaceholder(self::resolveTenant()))
+                    ->maxLength(120)
+                    ->nullable()
+                    ->visible(static fn (): bool => MembershipUiContext::showUnitField(self::resolveTenant())),
                 Select::make('branch_id')
                     ->label('Cabang (Opsional)')
                     ->searchable()
@@ -724,7 +783,7 @@ class MemberSubscriptionResource extends Resource
 
                 if (! $contact instanceof Contact || ! $plan instanceof MembershipPlan) {
                     Notification::make()
-                        ->title('Kontak atau paket membership tidak valid untuk tenant ini.')
+                        ->title('Kontak atau paket tidak valid untuk tenant ini.')
                         ->danger()
                         ->send();
 
@@ -733,6 +792,9 @@ class MemberSubscriptionResource extends Resource
 
                 $branchId = ! empty($data['branch_id']) ? (int) $data['branch_id'] : null;
                 $quantity = max(1, (int) ($data['quantity'] ?? 1));
+                $unitLabel = isset($data['unit_label']) && trim((string) $data['unit_label']) !== ''
+                    ? trim((string) $data['unit_label'])
+                    : null;
 
                 try {
                     $subscription = app(MembershipSubscriptionService::class)->subscribeOrRenew(
@@ -743,14 +805,21 @@ class MemberSubscriptionResource extends Resource
                         quantity: $quantity,
                     );
 
+                    /** Persist optional room/class identifier to unit_label (and notes for backward compatibility). */
+                    if ($unitLabel !== null) {
+                        $subscription->unit_label = $unitLabel;
+                        $subscription->notes = $unitLabel;
+                        $subscription->save();
+                    }
+
                     Notification::make()
-                        ->title('Keanggotaan berhasil didaftarkan / diperpanjang.')
-                        ->body("Kode Member: {$subscription->member_code}")
+                        ->title('Pendaftaran / perpanjangan berhasil diproses.')
+                        ->body("Kode: {$subscription->member_code}")
                         ->success()
                         ->send();
                 } catch (DomainException|InvalidArgumentException $exception) {
                     Notification::make()
-                        ->title('Gagal memproses pendaftaran member')
+                        ->title('Gagal memproses pendaftaran')
                         ->body($exception->getMessage())
                         ->danger()
                         ->send();
@@ -902,7 +971,7 @@ class MemberSubscriptionResource extends Resource
                 ->label('Check-In Manual')
                 ->icon(Heroicon::OutlinedArrowRightOnRectangle)
                 ->color('success')
-                ->visible(static fn (MemberSubscription $record): bool => $record->status === MembershipStatus::Active)
+                ->visible(static fn (MemberSubscription $record): bool => MembershipUiContext::showCheckInFeatures(self::resolveTenant()) && $record->status === MembershipStatus::Active)
                 ->schema([
                     Select::make('branch_id')
                         ->label('Cabang Check-In')
@@ -1060,6 +1129,7 @@ class MemberSubscriptionResource extends Resource
                 ->label('Lihat Kartu & Token QR')
                 ->icon(Heroicon::OutlinedQrCode)
                 ->color('gray')
+                ->visible(static fn (): bool => MembershipUiContext::showCheckInFeatures(self::resolveTenant()))
                 ->modalHeading(static fn (MemberSubscription $record): string => 'Kartu Member — '.$record->member_code)
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Tutup')
@@ -1124,6 +1194,16 @@ class MemberSubscriptionResource extends Resource
             'index' => ListMemberSubscriptions::route('/'),
             'view' => ViewMemberSubscription::route('/{record}'),
         ];
+    }
+
+    /**
+     * Resolve the active Filament tenant company safely when rendering UI components.
+     */
+    private static function resolveTenant(): ?Company
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company ? $tenant : null;
     }
 }
 

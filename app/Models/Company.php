@@ -39,6 +39,7 @@ use Modules\Membership\Models\MemberSubscription;
 use Modules\Membership\Models\MembershipFreezeLog;
 use Modules\Membership\Models\MembershipPlan;
 use Modules\Platform\Database\Factories\CompanyFactory;
+use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Models\CompanyBankAccount;
 use Modules\Platform\Models\CompanyModule;
@@ -61,7 +62,7 @@ use Modules\Web\Models\WebSite;
  * @property string $name
  * @property string $slug
  * @property string|null $custom_domain
- * @property string $business_type
+ * @property BusinessType $business_type
  * @property bool $is_active
  */
 class Company extends Model implements HasName
@@ -98,6 +99,7 @@ class Company extends Model implements HasName
     protected function casts(): array
     {
         return [
+            'business_type' => BusinessType::class,
             'is_active' => 'boolean',
         ];
     }

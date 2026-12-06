@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Modules\Membership\Filament\Resources;
 
 use App\Concerns\RequiresModule;
+use App\Models\Company;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -24,6 +26,7 @@ use Modules\Membership\Filament\Resources\MemberCheckInResource\Pages\ListMember
 use Modules\Membership\Filament\Support\MembershipLabels;
 use Modules\Membership\Models\MemberCheckIn;
 use Modules\Membership\Services\MembershipCheckInService;
+use Modules\Membership\Support\MembershipUiContext;
 use UnitEnum;
 
 /**
@@ -31,7 +34,9 @@ use UnitEnum;
  */
 class MemberCheckInResource extends Resource
 {
-    use RequiresModule;
+    use RequiresModule {
+        canAccess as protected hasRequiredModuleAccess;
+    }
 
     /**
      * The Eloquent model managed by this resource.
@@ -39,17 +44,22 @@ class MemberCheckInResource extends Resource
     protected static ?string $model = MemberCheckIn::class;
 
     /**
+     * Preserve the stable /member-check-ins route slug across dynamic industry labels.
+     */
+    protected static ?string $slug = 'member-check-ins';
+
+    /**
      * The sidebar navigation icon for this resource.
      */
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
 
     /**
-     * The navigation label displayed in the tenant sidebar.
+     * The fallback navigation label displayed in the tenant sidebar.
      */
     protected static ?string $navigationLabel = 'Riwayat Check-In';
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The fallback navigation group in the tenant sidebar.
      */
     protected static string|UnitEnum|null $navigationGroup = 'Membership';
 
@@ -64,6 +74,58 @@ class MemberCheckInResource extends Resource
     public static function requiredModuleSlug(): string
     {
         return 'membership';
+    }
+
+    /**
+     * Allow access only when the membership module is active and the tenant profile supports check-in features.
+     */
+    public static function canAccess(): bool
+    {
+        if (! static::hasRequiredModuleAccess()) {
+            return false;
+        }
+
+        return MembershipUiContext::showCheckInFeatures(self::resolveTenant());
+    }
+
+    /**
+     * Register sidebar navigation only when the tenant has both membership access and check-in features enabled.
+     */
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canAccess() && parent::shouldRegisterNavigation();
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation group for the active tenant.
+     */
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return MembershipUiContext::navigationGroup(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware sidebar navigation label for the active tenant.
+     */
+    public static function getNavigationLabel(): string
+    {
+        return MembershipUiContext::checkInLogNavigationLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware singular model label for the active tenant.
+     */
+    public static function getModelLabel(): string
+    {
+        return MembershipUiContext::checkInLogNavigationLabel(self::resolveTenant());
+    }
+
+    /**
+     * Resolve the context-aware plural model label for the active tenant.
+     */
+    public static function getPluralModelLabel(): string
+    {
+        return MembershipUiContext::checkInLogNavigationLabel(self::resolveTenant());
     }
 
     /**
@@ -110,11 +172,11 @@ class MemberCheckInResource extends Resource
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('contact.name')
-                    ->label('Nama Member')
+                    ->label(static fn (): string => MembershipUiContext::memberContactLabel(self::resolveTenant()))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('subscription.plan.name')
-                    ->label('Paket')
+                    ->label(static fn (): string => MembershipUiContext::packageModelLabel(self::resolveTenant()))
                     ->toggleable(),
                 TextColumn::make('branch.name')
                     ->label('Cabang')
@@ -208,6 +270,16 @@ class MemberCheckInResource extends Resource
         return [
             'index' => ListMemberCheckIns::route('/'),
         ];
+    }
+
+    /**
+     * Resolve the active Filament tenant company safely when evaluating navigation and access rules.
+     */
+    private static function resolveTenant(): ?Company
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company ? $tenant : null;
     }
 }
 
