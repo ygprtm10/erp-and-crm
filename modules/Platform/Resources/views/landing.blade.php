@@ -67,8 +67,14 @@
 
                         <div class="mt-8 flex flex-wrap items-center gap-3">
                             <a
-                                href="/app/login"
+                                href="/app/register"
                                 class="inline-flex items-center rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800"
+                            >
+                                Daftar Gratis 14 Hari
+                            </a>
+                            <a
+                                href="/app/login"
+                                class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
                             >
                                 Masuk Panel Tenant
                             </a>

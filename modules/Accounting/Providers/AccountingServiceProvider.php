@@ -12,6 +12,7 @@ use Modules\Accounting\Listeners\PostExpenseJournalListener;
 use Modules\Accounting\Listeners\PostOrderRevenueJournalListener;
 use Modules\Accounting\Listeners\SyncRelatedJournalTagsListener;
 use Modules\Accounting\Services\CashBankService;
+use Modules\Accounting\Services\DefaultChartOfAccountsProvisioner;
 use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\FinancialReportExportService;
 use Modules\Accounting\Services\FinancialReportService;
@@ -37,6 +38,7 @@ class AccountingServiceProvider extends BaseModuleServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(DefaultChartOfAccountsProvisioner::class);
         $this->app->singleton(SeedDefaultAccountsAction::class);
         $this->app->singleton(JournalPostingService::class);
         $this->app->singleton(ExpenseService::class);

@@ -14,3 +14,8 @@ Artisan::command('inspire', function (): void {
 Schedule::command('invoices:generate-recurring')
     ->dailyAt('07:00')
     ->withoutOverlapping();
+
+/** Run daily cleanup synchronizing expired trial module flags for /backoffice statistics. */
+Schedule::command('saas:expire-trials')
+    ->dailyAt('00:15')
+    ->withoutOverlapping();

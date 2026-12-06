@@ -8,11 +8,13 @@ use App\Support\BaseModuleServiceProvider;
 use Illuminate\Support\Facades\Event;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Actions\UpdateCompanySettingsAction;
+use Modules\Platform\Console\Commands\ExpireCompanyTrialsCommand;
 use Modules\Platform\Console\Commands\SendDueInvoiceRemindersCommand;
 use Modules\Platform\Events\CompanyRegistered;
 use Modules\Platform\Listeners\InitializeTenantPlatformDefaults;
 use Modules\Platform\Listeners\SendOrderPaidWhatsAppListener;
 use Modules\Platform\Services\CompanyModuleManagementService;
+use Modules\Platform\Services\CompanyProvisioningService;
 use Modules\Platform\Services\CompanyStaffService;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use Modules\Platform\Services\PaymentGatewayResolver;
@@ -45,6 +47,7 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(PaymentGatewayResolver::class);
         $this->app->singleton(TenantModuleCatalogService::class);
         $this->app->singleton(CompanyModuleManagementService::class);
+        $this->app->singleton(CompanyProvisioningService::class);
         $this->app->singleton(CompanyStaffService::class);
         $this->app->singleton(SaasLandingCatalogService::class);
         $this->app->singleton(SaasSubscriptionCheckoutService::class);
@@ -63,6 +66,7 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
 
         $this->commands([
             SendDueInvoiceRemindersCommand::class,
+            ExpireCompanyTrialsCommand::class,
         ]);
     }
 

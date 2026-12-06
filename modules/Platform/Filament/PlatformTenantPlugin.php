@@ -6,6 +6,8 @@ namespace Modules\Platform\Filament;
 
 use Filament\Contracts\Plugin;
 use Filament\Panel;
+use Modules\Platform\Filament\Widgets\OnboardingChecklistWidget;
+use Modules\Platform\Filament\Widgets\TrialStatusBannerWidget;
 
 /**
  * Filament 5 plugin that registers Platform tenant-facing resources, pages, and widgets.
@@ -45,7 +47,11 @@ class PlatformTenantPlugin implements Plugin
             ->discoverWidgets(
                 in: base_path('modules/Platform/Filament/Tenant/Widgets'),
                 for: 'Modules\\Platform\\Filament\\Tenant\\Widgets',
-            );
+            )
+            ->widgets([
+                TrialStatusBannerWidget::class,
+                OnboardingChecklistWidget::class,
+            ]);
     }
 
     /**

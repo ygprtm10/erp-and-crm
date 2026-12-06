@@ -79,7 +79,12 @@ class TenantModuleCatalogService
             ->filter(static fn (CompanyModule $entitlement): bool => $entitlement->module instanceof SaasModule)
             ->map(function (CompanyModule $entitlement): array {
                 $isExpiredByDate = $entitlement->expires_at !== null && $entitlement->expires_at->isPast();
-                $effectiveStatus = $isExpiredByDate ? CompanyModuleStatus::Expired : $entitlement->status;
+                $effectiveStatus = match (true) {
+                    $isExpiredByDate => CompanyModuleStatus::Expired,
+                    ! $entitlement->is_active => CompanyModuleStatus::Inactive,
+                    $entitlement->is_trial => CompanyModuleStatus::Trial,
+                    default => $entitlement->status,
+                };
 
                 return [
                     'module_id' => (int) $entitlement->module_id,

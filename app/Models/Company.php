@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Expense;
 use Modules\Accounting\Models\Journal;
@@ -40,6 +41,7 @@ use Modules\Transaction\Models\PosShift;
  * @property string $slug
  * @property string|null $custom_domain
  * @property bool $is_active
+ * @property Carbon|null $trial_ends_at
  */
 class Company extends Model implements HasName
 {
@@ -56,6 +58,7 @@ class Company extends Model implements HasName
         'slug',
         'custom_domain',
         'is_active',
+        'trial_ends_at',
     ];
 
     /**
@@ -75,6 +78,7 @@ class Company extends Model implements HasName
     {
         return [
             'is_active' => 'boolean',
+            'trial_ends_at' => 'datetime',
         ];
     }
 
@@ -242,6 +246,7 @@ class Company extends Model implements HasName
 
         return $this->companyModules()
             ->withoutGlobalScope('company')
+            ->where('is_active', true)
             ->whereIn('status', [
                 CompanyModuleStatus::Active->value,
                 CompanyModuleStatus::Trial->value,
@@ -254,5 +259,172 @@ class Company extends Model implements HasName
                 $query->where('slug', $moduleSlug);
             })
             ->exists();
+    }
+
+    /**
+     * Determine whether this company holds at least one currently active paid (non-trial) module entitlement.
+     */
+    public function hasActivePaidModule(): bool
+    {
+        $now = now();
+
+        if ($this->relationLoaded('companyModules')) {
+            return $this->companyModules->contains(static fn (CompanyModule $module): bool => $module->isCurrentlyActive() && ! $module->is_trial);
+        }
+
+        return $this->companyModules()
+            ->withoutGlobalScope('company')
+            ->where('is_active', true)
+            ->where('is_trial', false)
+            ->where('status', CompanyModuleStatus::Active->value)
+            ->where(function (Builder $query) use ($now): void {
+                $query->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', $now);
+            })
+            ->exists();
+    }
+
+    /**
+     * Determine whether this company currently has an active, non-expired free trial module entitlement.
+     */
+    public function isOnActiveTrial(): bool
+    {
+        $now = now();
+
+        if ($this->relationLoaded('companyModules')) {
+            return $this->companyModules->contains(static fn (CompanyModule $module): bool => $module->isCurrentlyActive()
+                && $module->is_trial
+                && $module->expires_at !== null
+                && $module->expires_at->greaterThan($now));
+        }
+
+        return $this->companyModules()
+            ->withoutGlobalScope('company')
+            ->where('is_active', true)
+            ->where('is_trial', true)
+            ->whereIn('status', [
+                CompanyModuleStatus::Trial->value,
+                CompanyModuleStatus::Active->value,
+            ])
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '>', $now)
+            ->exists();
+    }
+
+    /**
+     * Calculate the rounded-up number of remaining trial days (minimum 0) using Carbon timestamps.
+     */
+    public function trialDaysRemaining(): int
+    {
+        $now = now();
+        $trialEnd = $this->resolveEffectiveTrialEndDate($now);
+
+        if (! $trialEnd instanceof Carbon) {
+            return 0;
+        }
+
+        $remainingSeconds = $trialEnd->getTimestamp() - $now->getTimestamp();
+
+        if ($remainingSeconds <= 0) {
+            return 0;
+        }
+
+        return (int) ceil($remainingSeconds / 86400);
+    }
+
+    /**
+     * Determine whether this company's trial period has expired and it currently holds no active paid modules.
+     */
+    public function hasExpiredTrial(): bool
+    {
+        if ($this->trial_ends_at === null || ! $this->trial_ends_at->isPast()) {
+            return false;
+        }
+
+        return ! $this->hasActivePaidModule() && ! $this->isOnActiveTrial();
+    }
+
+    /**
+     * Return the human-readable Indonesian subscription or trial status label for UI badges.
+     */
+    public function subscriptionStatusLabel(): string
+    {
+        if ($this->hasActivePaidModule()) {
+            return 'Berbayar';
+        }
+
+        if ($this->isOnActiveTrial()) {
+            return 'Trial (Sisa '.$this->trialDaysRemaining().' Hari)';
+        }
+
+        if ($this->hasExpiredTrial()) {
+            return 'Trial Habis (Starter)';
+        }
+
+        return 'Starter';
+    }
+
+    /**
+     * Return the semantic Filament badge color corresponding to this company's subscription or trial state.
+     */
+    public function subscriptionStatusColor(): string
+    {
+        if ($this->hasActivePaidModule()) {
+            return 'success';
+        }
+
+        if ($this->isOnActiveTrial()) {
+            return $this->trialDaysRemaining() <= 3 ? 'warning' : 'info';
+        }
+
+        if ($this->hasExpiredTrial()) {
+            return 'danger';
+        }
+
+        return 'gray';
+    }
+
+    /**
+     * Resolve the latest active trial expiration timestamp from module entitlements or the company record.
+     */
+    private function resolveEffectiveTrialEndDate(Carbon $now): ?Carbon
+    {
+        if ($this->relationLoaded('companyModules')) {
+            /** @var Carbon|null $latest */
+            $latest = $this->companyModules
+                ->filter(static fn (CompanyModule $module): bool => $module->isCurrentlyActive()
+                    && $module->is_trial
+                    && $module->expires_at !== null
+                    && $module->expires_at->greaterThan($now))
+                ->pluck('expires_at')
+                ->sortDesc()
+                ->first();
+
+            if ($latest instanceof Carbon) {
+                return $latest;
+            }
+        } else {
+            $latest = $this->companyModules()
+                ->withoutGlobalScope('company')
+                ->where('is_active', true)
+                ->where('is_trial', true)
+                ->whereIn('status', [
+                    CompanyModuleStatus::Trial->value,
+                    CompanyModuleStatus::Active->value,
+                ])
+                ->whereNotNull('expires_at')
+                ->where('expires_at', '>', $now)
+                ->max('expires_at');
+
+            if (is_string($latest) && $latest !== '') {
+                return Carbon::parse($latest);
+            }
+        }
+
+        if ($this->trial_ends_at instanceof Carbon && $this->trial_ends_at->greaterThan($now)) {
+            return $this->trial_ends_at;
+        }
+
+        return null;
     }
 }

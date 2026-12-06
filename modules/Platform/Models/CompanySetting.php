@@ -7,6 +7,7 @@ namespace Modules\Platform\Models;
 use App\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Modules\Core\Models\Tag;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
@@ -19,6 +20,8 @@ use Modules\Platform\Enums\PaymentGatewayMode;
  * @property string $currency
  * @property string $tax_rate
  * @property string $timezone
+ * @property string|null $phone
+ * @property string|null $address
  * @property string|null $logo_path
  * @property PaymentGatewayMode $payment_gateway_mode
  * @property bool $midtrans_is_production
@@ -30,6 +33,7 @@ use Modules\Platform\Enums\PaymentGatewayMode;
  * @property string|null $fonnte_token
  * @property string $invoice_prefix
  * @property int|null $default_pos_tag_id
+ * @property Carbon|null $onboarding_dismissed_at
  */
 class CompanySetting extends Model
 {
@@ -79,6 +83,8 @@ class CompanySetting extends Model
         'currency',
         'tax_rate',
         'timezone',
+        'phone',
+        'address',
         'logo_path',
         'payment_gateway_mode',
         'midtrans_is_production',
@@ -90,6 +96,7 @@ class CompanySetting extends Model
         'fonnte_token',
         'invoice_prefix',
         'default_pos_tag_id',
+        'onboarding_dismissed_at',
     ];
 
     /**
@@ -108,6 +115,7 @@ class CompanySetting extends Model
             'midtrans_expiry_minutes' => 'integer',
             'fonnte_token' => 'encrypted',
             'default_pos_tag_id' => 'integer',
+            'onboarding_dismissed_at' => 'datetime',
         ];
     }
 

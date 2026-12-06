@@ -257,7 +257,12 @@ class SaasMidtransWebhookService
             ->where('module_id', $moduleId)
             ->first();
 
-        if ($existing instanceof CompanyModule && $existing->status === CompanyModuleStatus::Active) {
+        if (
+            $existing instanceof CompanyModule
+            && $existing->is_active
+            && ! $existing->is_trial
+            && $existing->status === CompanyModuleStatus::Active
+        ) {
             if ($existing->expires_at === null) {
                 return null;
             }

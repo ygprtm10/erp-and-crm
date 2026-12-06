@@ -64,8 +64,8 @@ class ActivateCompanyModulesAction
                         ->where('module_id', $module->getKey())
                         ->first();
 
-                    /** Preserve an active dependency entitlement whose expiration already exceeds the target date. */
-                    if ($existing instanceof CompanyModule && $existing->status === CompanyModuleStatus::Active) {
+                    /** Preserve an active paid dependency entitlement whose expiration already exceeds the target date. */
+                    if ($existing instanceof CompanyModule && $existing->status === CompanyModuleStatus::Active && $existing->is_active && ! $existing->is_trial) {
                         $existingCoversTarget = $existing->expires_at === null
                             || ($expiresAt !== null && $existing->expires_at->greaterThanOrEqualTo($expiresAt));
 
@@ -77,6 +77,9 @@ class ActivateCompanyModulesAction
                     }
                 }
 
+                $isTrial = $status === CompanyModuleStatus::Trial;
+                $isActive = in_array($status, [CompanyModuleStatus::Active, CompanyModuleStatus::Trial], true);
+
                 /** Upsert each entitlement bypassing tenant global scope for admin/webhook execution. */
                 $entitlement = CompanyModule::query()
                     ->withoutGlobalScope('company')
@@ -87,6 +90,9 @@ class ActivateCompanyModulesAction
                         ],
                         [
                             'status' => $status,
+                            'is_active' => $isActive,
+                            'is_trial' => $isTrial,
+                            'activated_at' => now(),
                             'expires_at' => $expiresAt,
                             'limits' => $limits,
                         ],

@@ -239,6 +239,7 @@ class CompanyModuleManagementService
         return CompanyModule::query()
             ->withoutGlobalScope('company')
             ->where('company_id', $company->getKey())
+            ->where('is_active', true)
             ->whereIn('status', [
                 CompanyModuleStatus::Active->value,
                 CompanyModuleStatus::Trial->value,
@@ -340,6 +341,8 @@ class CompanyModuleManagementService
         if ($existing instanceof CompanyModule) {
             $existing->forceFill([
                 'status' => CompanyModuleStatus::Active,
+                'is_active' => true,
+                'is_trial' => false,
                 'activated_at' => $activatedAt,
                 'expires_at' => $expiresAt,
                 'source' => self::MANUAL_SOURCE,
@@ -356,6 +359,8 @@ class CompanyModuleManagementService
                 'company_id' => $company->getKey(),
                 'module_id' => $module->getKey(),
                 'status' => CompanyModuleStatus::Active,
+                'is_active' => true,
+                'is_trial' => false,
                 'activated_at' => $activatedAt,
                 'expires_at' => $expiresAt,
                 'source' => self::MANUAL_SOURCE,
@@ -374,6 +379,7 @@ class CompanyModuleManagementService
     ): void {
         $entitlement->forceFill([
             'status' => CompanyModuleStatus::Inactive,
+            'is_active' => false,
             'source' => self::MANUAL_SOURCE,
             'assigned_by' => $actor?->getKey(),
             'notes' => $notes ?? $entitlement->notes,

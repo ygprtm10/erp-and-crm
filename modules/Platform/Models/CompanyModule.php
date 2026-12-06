@@ -18,6 +18,8 @@ use Modules\Platform\Enums\CompanyModuleStatus;
  * @property int $company_id
  * @property int $module_id
  * @property CompanyModuleStatus $status
+ * @property bool $is_active
+ * @property bool $is_trial
  * @property Carbon|null $activated_at
  * @property Carbon|null $expires_at
  * @property array<string, mixed>|null $limits
@@ -30,6 +32,16 @@ class CompanyModule extends Model
     use BelongsToCompany;
 
     /**
+     * Default attribute values applied to unsaved CompanyModule instances.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_active' => true,
+        'is_trial' => false,
+    ];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var list<string>
@@ -38,6 +50,8 @@ class CompanyModule extends Model
         'company_id',
         'module_id',
         'status',
+        'is_active',
+        'is_trial',
         'activated_at',
         'expires_at',
         'limits',
@@ -55,10 +69,28 @@ class CompanyModule extends Model
     {
         return [
             'status' => CompanyModuleStatus::class,
+            'is_active' => 'boolean',
+            'is_trial' => 'boolean',
             'activated_at' => 'datetime',
             'expires_at' => 'datetime',
             'limits' => 'array',
         ];
+    }
+
+    /**
+     * Synchronize default is_trial and is_active flags with status when omitted on creation.
+     */
+    protected static function booted(): void
+    {
+        static::creating(static function (self $model): void {
+            if ($model->status === CompanyModuleStatus::Trial) {
+                $model->is_trial = true;
+            }
+
+            if (in_array($model->status, [CompanyModuleStatus::Inactive, CompanyModuleStatus::Expired], true)) {
+                $model->is_active = false;
+            }
+        });
     }
 
     /**
@@ -82,6 +114,10 @@ class CompanyModule extends Model
      */
     public function isCurrentlyActive(): bool
     {
+        if (! $this->is_active) {
+            return false;
+        }
+
         if (! in_array($this->status, [CompanyModuleStatus::Active, CompanyModuleStatus::Trial], true)) {
             return false;
         }

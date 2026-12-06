@@ -6,10 +6,10 @@ namespace Modules\Accounting\Database\Seeders;
 
 use App\Models\Company;
 use Illuminate\Database\Seeder;
-use Modules\Accounting\Actions\SeedDefaultAccountsAction;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Expense;
 use Modules\Accounting\Models\Journal;
+use Modules\Accounting\Services\DefaultChartOfAccountsProvisioner;
 use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\JournalPostingService;
 use Modules\Core\Models\Branch;
@@ -31,7 +31,7 @@ class AccountingDemoSeeder extends Seeder
             return;
         }
 
-        $seedAccountsAction = app(SeedDefaultAccountsAction::class);
+        $coaProvisioner = app(DefaultChartOfAccountsProvisioner::class);
         $journalPostingService = app(JournalPostingService::class);
         $expenseService = app(ExpenseService::class);
 
@@ -42,7 +42,7 @@ class AccountingDemoSeeder extends Seeder
                 continue;
             }
 
-            $this->seedCompanyAccounting($company, $seedAccountsAction, $journalPostingService, $expenseService);
+            $this->seedCompanyAccounting($company, $coaProvisioner, $journalPostingService, $expenseService);
         }
     }
 
@@ -51,12 +51,12 @@ class AccountingDemoSeeder extends Seeder
      */
     private function seedCompanyAccounting(
         Company $company,
-        SeedDefaultAccountsAction $seedAccountsAction,
+        DefaultChartOfAccountsProvisioner $coaProvisioner,
         JournalPostingService $journalPostingService,
         ExpenseService $expenseService,
     ): void {
         $companyId = (int) $company->getKey();
-        $accounts = $seedAccountsAction->execute($company)->keyBy('code');
+        $accounts = $coaProvisioner->provisionAndReturn($company)->keyBy('code');
 
         /** @var Account $cashAccount */
         $cashAccount = $accounts->get('1101');

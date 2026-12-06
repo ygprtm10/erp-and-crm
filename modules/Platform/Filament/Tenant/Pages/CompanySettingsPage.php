@@ -97,6 +97,8 @@ class CompanySettingsPage extends Page
             'currency' => $settings->currency,
             'tax_rate' => $settings->tax_rate,
             'timezone' => $settings->timezone,
+            'phone' => $settings->phone,
+            'address' => $settings->address,
             'invoice_prefix' => $settings->invoice_prefix,
             'default_pos_tag_id' => $settings->default_pos_tag_id,
             'fonnte_token' => $settings->fonnte_token,
@@ -159,6 +161,18 @@ class CompanySettingsPage extends Page
                             ->label('Prefix Nomor Tagihan')
                             ->required()
                             ->maxLength(20),
+                        TextInput::make('phone')
+                            ->label('Nomor WhatsApp / Telepon Usaha')
+                            ->nullable()
+                            ->maxLength(32)
+                            ->placeholder('Contoh: 081234567890'),
+                        Textarea::make('address')
+                            ->label('Alamat Usaha')
+                            ->nullable()
+                            ->rows(2)
+                            ->maxLength(500)
+                            ->columnSpanFull()
+                            ->placeholder('Alamat lengkap usaha Anda untuk tercetak pada faktur & profil perusahaan'),
                         Select::make('default_pos_tag_id')
                             ->label('Tag / Divisi Default Kasir POS')
                             ->placeholder('Tanpa Tag Default')

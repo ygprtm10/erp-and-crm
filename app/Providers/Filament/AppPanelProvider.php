@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Modules\Accounting\Filament\AccountingPlugin;
 use Modules\Core\Filament\CorePlugin;
+use Modules\Platform\Filament\Pages\Auth\RegisterUserPage;
+use Modules\Platform\Filament\Pages\Tenancy\RegisterCompanyPage;
 use Modules\Platform\Filament\PlatformTenantPlugin;
 use Modules\Transaction\Filament\TransactionPlugin;
 
@@ -45,7 +47,10 @@ class AppPanelProvider extends PanelProvider
             ->id('app')
             ->path('app')
             ->login()
+            ->registration(RegisterUserPage::class)
+            ->emailVerification()
             ->tenant(Company::class, slugAttribute: 'slug')
+            ->tenantRegistration(RegisterCompanyPage::class)
             ->colors([
                 'primary' => Color::Blue,
             ])

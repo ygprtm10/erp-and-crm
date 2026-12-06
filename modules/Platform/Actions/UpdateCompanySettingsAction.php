@@ -55,6 +55,16 @@ class UpdateCompanySettingsAction
             'midtrans_expiry_minutes' => $this->normalizeExpiryMinutes($attributes['midtrans_expiry_minutes'] ?? null),
         ];
 
+        if (array_key_exists('phone', $attributes)) {
+            $phone = trim((string) ($attributes['phone'] ?? ''));
+            $payload['phone'] = $phone !== '' ? $phone : null;
+        }
+
+        if (array_key_exists('address', $attributes)) {
+            $address = trim((string) ($attributes['address'] ?? ''));
+            $payload['address'] = $address !== '' ? $address : null;
+        }
+
         return CompanySetting::query()
             ->withoutGlobalScope('company')
             ->updateOrCreate(

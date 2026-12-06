@@ -47,6 +47,7 @@ use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Services\CompanyModuleManagementService;
+use Modules\Platform\Services\CompanyProvisioningService;
 use UnitEnum;
 
 /**
@@ -137,6 +138,11 @@ class CompanyResource extends Resource
                         IconEntry::make('is_active')
                             ->label('Status Tenant')
                             ->boolean(),
+                        TextEntry::make('subscription_status')
+                            ->label('Status Langganan / Trial')
+                            ->badge()
+                            ->state(static fn (Company $record): string => $record->subscriptionStatusLabel())
+                            ->color(static fn (Company $record): string => $record->subscriptionStatusColor()),
                         TextEntry::make('created_at')
                             ->label('Created At')
                             ->dateTime(),
@@ -163,6 +169,11 @@ class CompanyResource extends Resource
                 TextColumn::make('slug')
                     ->searchable()
                     ->copyable(),
+                TextColumn::make('subscription_status')
+                    ->label('Status Langganan / Trial')
+                    ->badge()
+                    ->state(static fn (Company $record): string => $record->subscriptionStatusLabel())
+                    ->color(static fn (Company $record): string => $record->subscriptionStatusColor()),
                 TextColumn::make('active_modules')
                     ->label('Modul Aktif')
                     ->badge()
@@ -215,6 +226,7 @@ class CompanyResource extends Resource
             ->recordActions([
                 static::makeManageModulesAction(),
                 static::makeApplyBundleAction(),
+                static::makeExtendTrialAction(),
                 ViewAction::make(),
                 EditAction::make(),
             ])
@@ -410,6 +422,57 @@ class CompanyResource extends Resource
                 Notification::make()
                     ->title("Paket {$bundle->name} diterapkan.")
                     ->body("Diaktifkan: {$summary['activated_count']} modul ({$moduleList}). Dicabut: {$summary['revoked_count']} modul.")
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Build the "Perpanjang Trial" modal action enabling Super Admins to extend a company's trial window.
+     */
+    public static function makeExtendTrialAction(): Action
+    {
+        return Action::make('extendTrial')
+            ->label('Perpanjang Trial')
+            ->icon(Heroicon::OutlinedClock)
+            ->color('warning')
+            ->modalWidth('md')
+            ->modalHeading(static fn (Company $record): string => "Perpanjang Trial — {$record->name}")
+            ->modalDescription('Tambahkan durasi masa percobaan gratis dan aktifkan kembali modul trial perusahaan ini.')
+            ->modalSubmitActionLabel('Perpanjang Trial')
+            ->schema([
+                Select::make('extra_days')
+                    ->label('Durasi Perpanjangan')
+                    ->options([
+                        7 => '+7 Hari',
+                        14 => '+14 Hari',
+                        30 => '+30 Hari',
+                    ])
+                    ->default(14)
+                    ->required(),
+            ])
+            ->action(static function (Company $record, array $data): void {
+                /** @var User|null $actor */
+                $actor = Auth::user();
+
+                if (! $actor instanceof User) {
+                    return;
+                }
+
+                $extraDays = (int) ($data['extra_days'] ?? 14);
+
+                app(CompanyProvisioningService::class)->extendTrial(
+                    company: $record,
+                    superAdmin: $actor,
+                    extraDays: $extraDays,
+                );
+
+                $record->refresh();
+                $untilLabel = $record->trial_ends_at?->format('d M Y H:i') ?? '-';
+
+                Notification::make()
+                    ->title("Trial diperpanjang +{$extraDays} hari.")
+                    ->body("Masa trial {$record->name} kini aktif hingga {$untilLabel}.")
                     ->success()
                     ->send();
             });
