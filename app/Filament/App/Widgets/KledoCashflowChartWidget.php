@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\App\Widgets;
 
 use App\Models\Company;
+use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Widgets\ChartWidget;
+use Illuminate\Support\Facades\Auth;
 use Modules\Accounting\Services\CashBankService;
+use Modules\Platform\Enums\CompanyPermission;
 
 /**
  * Six-month Cash In vs Cash Out comparison bar chart visible only when the accounting module is active.
@@ -34,8 +37,12 @@ class KledoCashflowChartWidget extends ChartWidget
     public static function canView(): bool
     {
         $tenant = Filament::getTenant();
+        $user = Auth::user();
 
-        return $tenant instanceof Company && $tenant->hasActiveModule('accounting');
+        return $tenant instanceof Company
+            && $user instanceof User
+            && $tenant->hasActiveModule('accounting')
+            && $user->hasCompanyPermission($tenant, CompanyPermission::ViewFinancialDashboard);
     }
 
     /**

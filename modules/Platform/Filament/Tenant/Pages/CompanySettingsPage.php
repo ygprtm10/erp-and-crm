@@ -23,10 +23,12 @@ use Filament\Support\Icons\Heroicon;
 use InvalidArgumentException;
 use Modules\Core\Models\Tag;
 use Modules\Platform\Actions\UpdateCompanySettingsAction;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
 use Modules\Platform\Enums\WhatsAppEventType;
 use Modules\Platform\Enums\WhatsAppLogStatus;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use UnitEnum;
@@ -38,6 +40,15 @@ use UnitEnum;
  */
 class CompanySettingsPage extends Page
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to modify tenant settings and integration keys.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCompanySettings;
+    }
     /**
      * Livewire form state container for company settings.
      *

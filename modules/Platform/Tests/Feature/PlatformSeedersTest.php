@@ -98,7 +98,7 @@ class PlatformSeedersTest extends TestCase
         ];
 
         $this->assertSame(3, Company::query()->count());
-        $this->assertSame(4, User::query()->count());
+        $this->assertSame(7, User::query()->count());
 
         $allModuleSlugs = SaasModule::query()->pluck('slug')->all();
 
@@ -146,7 +146,7 @@ class PlatformSeedersTest extends TestCase
 
         /** Assert exact row counts with no duplicates and stale module removed. */
         $this->assertFalse($cvMandiri->refresh()->hasActiveModule('pos'));
-        $this->assertSame(4, User::query()->count());
+        $this->assertSame(7, User::query()->count());
         $this->assertSame(3, Company::query()->count());
         $this->assertSame(3, SaasModule::query()->count());
         $this->assertSame(3, SaasBundle::query()->count());

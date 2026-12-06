@@ -33,6 +33,8 @@ use Modules\Core\Filament\Resources\ProductResource\Pages\ListProducts;
 use Modules\Core\Filament\Resources\ProductResource\RelationManagers\DiscountsRelationManager;
 use Modules\Core\Filament\Resources\ProductResource\RelationManagers\VariantsRelationManager;
 use Modules\Core\Models\Product;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -40,6 +42,15 @@ use UnitEnum;
  */
 class ProductResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage catalog products.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCatalog;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

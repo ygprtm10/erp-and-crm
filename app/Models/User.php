@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Enums\CompanyRole;
 use Modules\Platform\Models\CompanyUser;
 
 /**
@@ -35,6 +38,13 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     use HasFactory;
 
     use Notifiable;
+
+    /**
+     * Per-request cache of resolved CompanyRole values keyed by company_id to avoid redundant pivot lookups.
+     *
+     * @var array<int, CompanyRole|null>
+     */
+    private array $resolvedCompanyRoles = [];
 
     /**
      * Get the attributes that should be cast.
@@ -57,8 +67,83 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     {
         return $this->belongsToMany(Company::class, 'company_user')
             ->using(CompanyUser::class)
-            ->withPivot(['branch_id', 'role_id', 'is_owner'])
+            ->withPivot(['branch_id', 'role_id', 'role', 'is_owner'])
             ->withTimestamps();
+    }
+
+    /**
+     * Resolve this user's assigned CompanyRole within the specified tenant company with lightweight per-request caching.
+     */
+    public function roleForCompany(Company $company): ?CompanyRole
+    {
+        $companyId = (int) $company->getKey();
+
+        if (array_key_exists($companyId, $this->resolvedCompanyRoles)) {
+            return $this->resolvedCompanyRoles[$companyId];
+        }
+
+        if ($this->relationLoaded('companies')) {
+            /** @var Company|null $loadedCompany */
+            $loadedCompany = $this->companies->firstWhere('id', $companyId);
+            if ($loadedCompany instanceof Company) {
+                $pivotRole = $loadedCompany->pivot?->getAttribute('role');
+                $resolved = $pivotRole instanceof CompanyRole
+                    ? $pivotRole
+                    : (is_string($pivotRole) ? CompanyRole::tryFrom($pivotRole) : null);
+
+                return $this->resolvedCompanyRoles[$companyId] = $resolved ?? CompanyRole::Owner;
+            }
+        }
+
+        $pivotRow = DB::table('company_user')
+            ->select(['role', 'is_owner'])
+            ->where('company_id', $companyId)
+            ->where('user_id', $this->getKey())
+            ->first();
+
+        if ($pivotRow === null) {
+            return $this->resolvedCompanyRoles[$companyId] = null;
+        }
+
+        $rawRole = is_string($pivotRow->role) ? CompanyRole::tryFrom($pivotRow->role) : null;
+
+        return $this->resolvedCompanyRoles[$companyId] = $rawRole ?? CompanyRole::Owner;
+    }
+
+    /**
+     * Clear the cached company role lookup for one company or all companies on this User instance.
+     */
+    public function clearCompanyRoleCache(?int $companyId = null): void
+    {
+        if ($companyId === null) {
+            $this->resolvedCompanyRoles = [];
+
+            return;
+        }
+
+        unset($this->resolvedCompanyRoles[$companyId]);
+    }
+
+    /**
+     * Determine whether this user holds the specified CompanyPermission within the given tenant company.
+     */
+    public function hasCompanyPermission(Company $company, CompanyPermission $permission): bool
+    {
+        if ((bool) $this->is_super_admin) {
+            return true;
+        }
+
+        $role = $this->roleForCompany($company);
+
+        return $role instanceof CompanyRole && $role->hasPermission($permission);
+    }
+
+    /**
+     * Determine whether this user is an Owner of the given tenant company.
+     */
+    public function isCompanyOwner(Company $company): bool
+    {
+        return $this->roleForCompany($company) === CompanyRole::Owner;
     }
 
     /**

@@ -24,6 +24,8 @@ use Modules\Core\Filament\Resources\BranchResource\Pages\CreateBranch;
 use Modules\Core\Filament\Resources\BranchResource\Pages\EditBranch;
 use Modules\Core\Filament\Resources\BranchResource\Pages\ListBranches;
 use Modules\Core\Models\Branch;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -31,6 +33,15 @@ use UnitEnum;
  */
 class BranchResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage operational branches and warehouses.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCatalog;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

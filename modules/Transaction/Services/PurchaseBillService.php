@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use DomainException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -24,6 +25,7 @@ use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Models\StockMovement;
 use Modules\Core\Services\StockMovementService;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Transaction\Enums\PurchaseBillStatus;
 use Modules\Transaction\Models\PurchaseBill;
 use Modules\Transaction\Models\PurchaseBillItem;
@@ -264,6 +266,11 @@ class PurchaseBillService
             }
 
             $company = Company::query()->findOrFail($lockedBill->company_id);
+
+            if ($actor instanceof User && ! $actor->hasCompanyPermission($company, CompanyPermission::RecordPurchasePayments)) {
+                throw new AuthorizationException('Anda tidak memiliki izin untuk mencatat pembayaran utang pembelian.');
+            }
+
             $amount = $this->normalizePositiveDecimal((string) ($payload['amount'] ?? '0'), 'amount');
             $remaining = $lockedBill->remainingAmount();
 
@@ -407,6 +414,11 @@ class PurchaseBillService
             }
 
             $company = Company::query()->findOrFail($lockedBill->company_id);
+
+            if ($actor instanceof User && ! $actor->hasCompanyPermission($company, CompanyPermission::RecordPurchasePayments)) {
+                throw new AuthorizationException('Anda tidak memiliki izin untuk membatalkan tagihan pembelian.');
+            }
+
             $branch = Branch::query()->withoutGlobalScope('company')->find($lockedBill->branch_id);
 
             /** Reverse any inbound stock movements previously created by this Purchase Bill. */

@@ -34,6 +34,8 @@ use Modules\Core\Models\Branch;
 use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Services\StockMovementService;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -41,7 +43,16 @@ use UnitEnum;
  */
 class InventoryStockResource extends Resource
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to access inventory stock balances and adjustments.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageInventory;
+    }
 
     /**
      * The Eloquent model managed by this resource.

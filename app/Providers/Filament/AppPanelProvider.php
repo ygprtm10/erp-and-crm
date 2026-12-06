@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Providers\Filament;
 
 use App\Models\Company;
+use App\Models\User;
+use Filament\Facades\Filament;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -14,11 +16,14 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Modules\Accounting\Filament\AccountingPlugin;
 use Modules\Core\Filament\CorePlugin;
@@ -78,6 +83,21 @@ class AppPanelProvider extends PanelProvider
                 AccountingPlugin::make(),
                 TransactionPlugin::make(),
             ])
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                static function (): View {
+                    $tenant = Filament::getTenant();
+                    $user = Auth::user();
+                    $role = ($tenant instanceof Company && $user instanceof User)
+                        ? $user->roleForCompany($tenant)
+                        : null;
+
+                    return view('filament.app.topbar-role-badge', [
+                        'roleLabel' => $role?->label(),
+                        'roleColor' => $role?->color() ?? 'gray',
+                    ]);
+                },
+            )
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

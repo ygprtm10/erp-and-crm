@@ -26,7 +26,9 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Modules\Accounting\Enums\AccountType;
 use Modules\Accounting\Models\Account;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\ManualPaymentMethodType;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Platform\Filament\Tenant\Resources\TenantBankAccountResource\Pages\CreateTenantBankAccount;
 use Modules\Platform\Filament\Tenant\Resources\TenantBankAccountResource\Pages\EditTenantBankAccount;
 use Modules\Platform\Filament\Tenant\Resources\TenantBankAccountResource\Pages\ListTenantBankAccounts;
@@ -38,6 +40,15 @@ use UnitEnum;
  */
 class TenantBankAccountResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage manual bank accounts and static QRIS.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCompanySettings;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

@@ -28,6 +28,8 @@ use Modules\Core\Filament\Resources\ContactResource\Pages\EditContact;
 use Modules\Core\Filament\Resources\ContactResource\Pages\ListContacts;
 use Modules\Core\Filament\Resources\ContactResource\RelationManagers\InteractionsRelationManager;
 use Modules\Core\Models\Contact;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -35,6 +37,15 @@ use UnitEnum;
  */
 class ContactResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to view and manage CRM contacts.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageContacts;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

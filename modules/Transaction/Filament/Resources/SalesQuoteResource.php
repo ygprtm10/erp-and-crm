@@ -41,6 +41,8 @@ use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Support\TagFormHelper;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Transaction\Enums\SalesQuoteStatus;
 use Modules\Transaction\Filament\Resources\SalesQuoteResource\Pages\CreateSalesQuote;
 use Modules\Transaction\Filament\Resources\SalesQuoteResource\Pages\EditSalesQuote;
@@ -57,6 +59,15 @@ use UnitEnum;
  */
 class SalesQuoteResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage sales quotations.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageSalesAdvanced;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

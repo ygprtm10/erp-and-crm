@@ -37,6 +37,8 @@ use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Expense;
 use Modules\Accounting\Services\ExpenseService;
 use Modules\Core\Support\TagFormHelper;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -44,7 +46,16 @@ use UnitEnum;
  */
 class ExpenseResource extends Resource
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to access operational expenses.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageExpenses;
+    }
 
     /**
      * The Eloquent model managed by this resource.

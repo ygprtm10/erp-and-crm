@@ -32,7 +32,9 @@ use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Modules\Accounting\Enums\AccountType;
 use Modules\Accounting\Models\Account;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\ManualPaymentMethodType;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Transaction\Enums\PaymentTransactionStatus;
 use Modules\Transaction\Filament\Resources\PaymentVerificationResource\Pages\ListPaymentVerifications;
 use Modules\Transaction\Filament\Resources\PaymentVerificationResource\Pages\ViewPaymentVerification;
@@ -46,6 +48,15 @@ use UnitEnum;
  */
 class PaymentVerificationResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to verify customer manual payment proofs.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageSalesBasic;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

@@ -24,6 +24,8 @@ use Modules\Core\Filament\Resources\CategoryResource\Pages\CreateCategory;
 use Modules\Core\Filament\Resources\CategoryResource\Pages\EditCategory;
 use Modules\Core\Filament\Resources\CategoryResource\Pages\ListCategories;
 use Modules\Core\Models\Category;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -31,6 +33,15 @@ use UnitEnum;
  */
 class CategoryResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage catalog categories.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCatalog;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

@@ -28,6 +28,8 @@ use Livewire\Attributes\Computed;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Services\CashBankService;
 use Modules\Core\Support\TagFormHelper;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -37,7 +39,16 @@ use UnitEnum;
  */
 class CashBankPage extends Page
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to access Cash & Bank operations.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCashBank;
+    }
 
     /**
      * Livewire filter state storing selected cash/bank account ID and date range.

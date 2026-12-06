@@ -24,6 +24,8 @@ use Modules\Core\Filament\Resources\TagResource\Pages\CreateTag;
 use Modules\Core\Filament\Resources\TagResource\Pages\EditTag;
 use Modules\Core\Filament\Resources\TagResource\Pages\ListTags;
 use Modules\Core\Models\Tag;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -31,6 +33,15 @@ use UnitEnum;
  */
 class TagResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage reporting Tags / Divisions.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageTags;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

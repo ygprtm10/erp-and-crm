@@ -10,6 +10,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Enums\CompanyModuleStatus;
+use Modules\Platform\Enums\CompanyRole;
 use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
@@ -61,6 +62,26 @@ class TenantDemoSeeder extends Seeder
                 ],
                 'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223301', 'qris_nmid' => 'ID1020000000001'],
                 'module_slugs' => ['accounting', 'inventory', 'pos'],
+                'staff' => [
+                    [
+                        'name' => 'Admin Keuangan Rusunawa',
+                        'email' => 'keuangan.rusunawa@test.com',
+                        'phone' => '081200000101',
+                        'role' => CompanyRole::FinanceAdmin,
+                    ],
+                    [
+                        'name' => 'Staf Gudang Rusunawa',
+                        'email' => 'gudang.rusunawa@test.com',
+                        'phone' => '081200000102',
+                        'role' => CompanyRole::WarehouseStaff,
+                    ],
+                    [
+                        'name' => 'Kasir Warung Rusunawa',
+                        'email' => 'kasir.rusunawa@test.com',
+                        'phone' => '081200000103',
+                        'role' => CompanyRole::Cashier,
+                    ],
+                ],
             ],
             [
                 'owner' => [
@@ -148,10 +169,33 @@ class TenantDemoSeeder extends Seeder
             ],
         );
 
-        /** Attach the owner strictly to their designated company via company_user idempotently. */
+        /** Attach the owner strictly to their designated company via company_user idempotently with Owner role. */
         $company->users()->syncWithoutDetaching([
-            $user->getKey() => ['is_owner' => true],
+            $user->getKey() => [
+                'role' => CompanyRole::Owner->value,
+                'is_owner' => true,
+            ],
         ]);
+
+        /** Seed optional demo staff accounts with explicit CompanyRole assignments idempotently. */
+        foreach ($tenantData['staff'] ?? [] as $staffData) {
+            /** @var CompanyRole $staffRole */
+            $staffRole = $staffData['role'];
+            $staffUser = User::query()->firstOrNew(['email' => $staffData['email']]);
+            $staffUser->name = $staffData['name'];
+            $staffUser->phone = $staffData['phone'];
+            $staffUser->email_verified_at ??= now();
+            $staffUser->password = Hash::make('password');
+            $staffUser->is_super_admin = false;
+            $staffUser->save();
+
+            $company->users()->syncWithoutDetaching([
+                $staffUser->getKey() => [
+                    'role' => $staffRole->value,
+                    'is_owner' => $staffRole === CompanyRole::Owner,
+                ],
+            ]);
+        }
 
         /** Provision default branch and initial settings via Platform registration event. */
         CompanyRegistered::dispatch($company);

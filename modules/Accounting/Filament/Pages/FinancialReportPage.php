@@ -21,6 +21,8 @@ use Livewire\Attributes\Computed;
 use Modules\Accounting\Services\FinancialReportExportService;
 use Modules\Accounting\Services\FinancialReportService;
 use Modules\Core\Models\Tag;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use UnitEnum;
 
@@ -31,7 +33,16 @@ use UnitEnum;
  */
 class FinancialReportPage extends Page
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to view and export Financial Reports.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageAccounting;
+    }
 
     /**
      * Livewire filter state storing start_date and end_date.

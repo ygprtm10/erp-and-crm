@@ -28,7 +28,9 @@ use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Models\Tag;
 use Modules\Core\Services\PricingCalculatorService;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\MidtransCoreChannel;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Platform\Services\PlatformPaymentSettingService;
@@ -54,7 +56,16 @@ use UnitEnum;
  */
 class PosCashierPage extends Page
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to operate the dedicated POS cashier panel.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::AccessPos;
+    }
 
     private const MONEY_SCALE = 4;
 

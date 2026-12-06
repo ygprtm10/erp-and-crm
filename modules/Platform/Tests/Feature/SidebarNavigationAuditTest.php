@@ -72,7 +72,7 @@ class SidebarNavigationAuditTest extends TestCase
             'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
             'Kontak' => ['Kontak'],
             'Akuntansi & Laporan' => ['Daftar Akun (COA)', 'Jurnal Umum', 'Laporan Keuangan'],
-            'Langganan & Pengaturan' => ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp', 'Tag / Divisi'],
+            'Langganan & Pengaturan' => ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp', 'Tag / Divisi', 'Kelola Staf'],
         ];
 
         foreach ($expectedGroups as $group => $expectedLabels) {
@@ -139,6 +139,10 @@ class SidebarNavigationAuditTest extends TestCase
         $this->assertSame(
             ['Daftar Akun (COA)', 'Jurnal Umum', 'Laporan Keuangan'],
             array_keys($navigation['Akuntansi & Laporan'] ?? []),
+        );
+        $this->assertSame(
+            ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp', 'Tag / Divisi', 'Kelola Staf'],
+            array_keys($navigation['Langganan & Pengaturan'] ?? []),
         );
 
         /** Assert core invoice routes return 200 while POS routes return 403 Forbidden. */

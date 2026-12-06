@@ -33,6 +33,8 @@ use Modules\Accounting\Filament\Resources\AccountResource\Pages\CreateAccount;
 use Modules\Accounting\Filament\Resources\AccountResource\Pages\EditAccount;
 use Modules\Accounting\Filament\Resources\AccountResource\Pages\ListAccounts;
 use Modules\Accounting\Models\Account;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -40,7 +42,16 @@ use UnitEnum;
  */
 class AccountResource extends Resource
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to manage Chart of Accounts.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageAccounting;
+    }
 
     /**
      * The Eloquent model managed by this resource.

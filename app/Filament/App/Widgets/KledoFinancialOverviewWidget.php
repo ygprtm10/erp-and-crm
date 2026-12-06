@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Filament\App\Widgets;
 
 use App\Models\Company;
+use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Modules\Accounting\Services\CashBankService;
 use Modules\Accounting\Services\FinancialReportService;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentStatus;
 use Modules\Transaction\Enums\PaymentTransactionStatus;
@@ -31,6 +34,19 @@ class KledoFinancialOverviewWidget extends StatsOverviewWidget
     protected static ?bool $isLazyLoaded = false;
 
     protected ?string $pollingInterval = null;
+
+    /**
+     * Restrict financial KPI cards exclusively to tenant roles holding ViewFinancialDashboard permission.
+     */
+    public static function canView(): bool
+    {
+        $tenant = Filament::getTenant();
+        $user = Auth::user();
+
+        return $tenant instanceof Company
+            && $user instanceof User
+            && $user->hasCompanyPermission($tenant, CompanyPermission::ViewFinancialDashboard);
+    }
 
     /**
      * Build module-aware financial KPI stat cards strictly using bcmath calculations.

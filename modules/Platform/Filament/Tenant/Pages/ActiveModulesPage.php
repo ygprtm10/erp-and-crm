@@ -16,10 +16,12 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\MidtransDisplayMode;
 use Modules\Platform\Enums\MidtransPaymentMode;
 use Modules\Platform\Enums\SubscriptionStatus;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Models\SaasSubscription;
@@ -36,6 +38,15 @@ use UnitEnum;
  */
 class ActiveModulesPage extends Page
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to view and manage tenant subscriptions and active modules.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCompanySettings;
+    }
     /**
      * The Blade view rendered by this Filament page.
      */

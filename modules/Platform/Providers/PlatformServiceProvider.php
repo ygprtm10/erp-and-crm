@@ -13,6 +13,7 @@ use Modules\Platform\Events\CompanyRegistered;
 use Modules\Platform\Listeners\InitializeTenantPlatformDefaults;
 use Modules\Platform\Listeners\SendOrderPaidWhatsAppListener;
 use Modules\Platform\Services\CompanyModuleManagementService;
+use Modules\Platform\Services\CompanyStaffService;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Platform\Services\PlatformPaymentSettingService;
@@ -44,6 +45,7 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(PaymentGatewayResolver::class);
         $this->app->singleton(TenantModuleCatalogService::class);
         $this->app->singleton(CompanyModuleManagementService::class);
+        $this->app->singleton(CompanyStaffService::class);
         $this->app->singleton(SaasLandingCatalogService::class);
         $this->app->singleton(SaasSubscriptionCheckoutService::class);
         $this->app->singleton(SaasMidtransWebhookService::class);

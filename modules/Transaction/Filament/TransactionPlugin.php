@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Modules\Transaction\Filament;
 
 use App\Models\Company;
+use App\Models\User;
 use Filament\Contracts\Plugin;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Auth;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Transaction\Filament\Pages\PosCashierPage;
 
 /**
@@ -54,8 +57,12 @@ class TransactionPlugin implements Plugin
                     ->sort(1)
                     ->visible(static function (): bool {
                         $tenant = Filament::getTenant();
+                        $user = Auth::user();
 
-                        return $tenant instanceof Company && $tenant->hasActiveModule('pos');
+                        return $tenant instanceof Company
+                            && $user instanceof User
+                            && $tenant->hasActiveModule('pos')
+                            && $user->hasCompanyPermission($tenant, CompanyPermission::AccessPos);
                     })
                     ->url(static function (): string {
                         $tenant = Filament::getTenant();

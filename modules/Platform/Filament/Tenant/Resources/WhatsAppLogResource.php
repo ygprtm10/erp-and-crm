@@ -13,8 +13,10 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\WhatsAppEventType;
 use Modules\Platform\Enums\WhatsAppLogStatus;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Platform\Filament\Tenant\Resources\WhatsAppLogResource\Pages\ListWhatsAppLogs;
 use Modules\Platform\Models\WhatsAppNotificationLog;
 use Modules\Platform\Services\FonnteWhatsAppService;
@@ -25,6 +27,15 @@ use UnitEnum;
  */
 class WhatsAppLogResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to audit WhatsApp notification logs.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCompanySettings;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

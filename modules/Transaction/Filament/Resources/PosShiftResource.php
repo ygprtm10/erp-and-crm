@@ -23,6 +23,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
 use Modules\Core\Models\Branch;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Transaction\Enums\PosShiftStatus;
 use Modules\Transaction\Filament\Resources\PosShiftResource\Pages\ListPosShifts;
 use Modules\Transaction\Models\PosShift;
@@ -34,7 +36,16 @@ use UnitEnum;
  */
 class PosShiftResource extends Resource
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to view and manage cashier shifts.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewPosShifts;
+    }
 
     /**
      * The Eloquent model managed by this resource.

@@ -41,6 +41,8 @@ use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Support\TagFormHelper;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Transaction\Enums\RecurringFrequency;
 use Modules\Transaction\Enums\RecurringInvoiceStatus;
 use Modules\Transaction\Filament\Resources\RecurringInvoiceResource\Pages\CreateRecurringInvoice;
@@ -60,6 +62,15 @@ use UnitEnum;
  */
 class RecurringInvoiceResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage recurring invoice schedules.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageSalesAdvanced;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

@@ -41,6 +41,8 @@ use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Journal;
 use Modules\Accounting\Services\JournalPostingService;
 use Modules\Core\Support\TagFormHelper;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -48,7 +50,16 @@ use UnitEnum;
  */
 class JournalResource extends Resource
 {
+    use RequiresCompanyPermission;
     use RequiresModule;
+
+    /**
+     * Return the CompanyPermission required to manage General Ledger Journals.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageAccounting;
+    }
 
     /**
      * The Eloquent model managed by this resource.

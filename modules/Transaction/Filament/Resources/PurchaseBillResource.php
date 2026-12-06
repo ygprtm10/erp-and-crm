@@ -41,6 +41,8 @@ use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Support\TagFormHelper;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Transaction\Enums\PurchaseBillStatus;
 use Modules\Transaction\Filament\Resources\PurchaseBillResource\Pages\CreatePurchaseBill;
 use Modules\Transaction\Filament\Resources\PurchaseBillResource\Pages\ListPurchaseBills;
@@ -57,6 +59,28 @@ use UnitEnum;
  */
 class PurchaseBillResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to view and create purchase bills.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManagePurchasing;
+    }
+
+    /**
+     * Determine whether the authenticated user can record AP payments or cancel purchase bills.
+     */
+    public static function canManagePurchasePayments(): bool
+    {
+        $tenant = Filament::getTenant();
+        $user = Auth::user();
+
+        return $tenant instanceof Company
+            && $user instanceof User
+            && $user->hasCompanyPermission($tenant, CompanyPermission::RecordPurchasePayments);
+    }
     /**
      * The Eloquent model managed by this resource.
      */
@@ -451,7 +475,8 @@ class PurchaseBillResource extends Resource
                 ->label('Catat Pembayaran')
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->color('primary')
-                ->visible(static fn (PurchaseBill $record): bool => in_array($record->status, [PurchaseBillStatus::Unpaid, PurchaseBillStatus::Partial], true))
+                ->visible(static fn (PurchaseBill $record): bool => static::canManagePurchasePayments()
+                    && in_array($record->status, [PurchaseBillStatus::Unpaid, PurchaseBillStatus::Partial], true))
                 ->modalHeading(static fn (PurchaseBill $record): string => 'Catat Pembayaran Utang • '.$record->bill_number)
                 ->modalSubmitActionLabel('Simpan Pembayaran')
                 ->schema([
@@ -503,6 +528,8 @@ class PurchaseBillResource extends Resource
                         ->nullable(),
                 ])
                 ->action(function (PurchaseBill $record, array $data, Action $action): void {
+                    abort_unless(static::canManagePurchasePayments(), 403);
+
                     /** @var User|null $actor */
                     $actor = Auth::user();
 
@@ -552,7 +579,8 @@ class PurchaseBillResource extends Resource
                 ->requiresConfirmation()
                 ->modalHeading('Batalkan Tagihan Pembelian')
                 ->modalDescription('Jurnal utang usaha akan dibalik otomatis (void) dan stok masuk dari tagihan ini akan dikurangi kembali secara aman.')
-                ->visible(static fn (PurchaseBill $record): bool => $record->status === PurchaseBillStatus::Unpaid
+                ->visible(static fn (PurchaseBill $record): bool => static::canManagePurchasePayments()
+                    && $record->status === PurchaseBillStatus::Unpaid
                     && bccomp((string) $record->paid_amount, '0.0000', 4) === 0)
                 ->schema([
                     Textarea::make('reason')
@@ -561,6 +589,8 @@ class PurchaseBillResource extends Resource
                         ->nullable(),
                 ])
                 ->action(function (PurchaseBill $record, array $data, Action $action): void {
+                    abort_unless(static::canManagePurchasePayments(), 403);
+
                     /** @var User|null $actor */
                     $actor = Auth::user();
 

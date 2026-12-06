@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\App\Widgets;
 
 use App\Models\Company;
+use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Modules\Platform\Enums\CompanyPermission;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentStatus;
 use Modules\Transaction\Enums\PaymentTransactionStatus;
@@ -36,6 +39,19 @@ class KledoUpcomingBillsWidget extends Widget
      * @var view-string
      */
     protected string $view = 'filament.app.widgets.kledo-upcoming-bills-widget';
+
+    /**
+     * Restrict upcoming receivables/payables table strictly to roles with ViewFinancialDashboard permission.
+     */
+    public static function canView(): bool
+    {
+        $tenant = Filament::getTenant();
+        $user = Auth::user();
+
+        return $tenant instanceof Company
+            && $user instanceof User
+            && $user->hasCompanyPermission($tenant, CompanyPermission::ViewFinancialDashboard);
+    }
 
     /**
      * Prepare pre-formatted upcoming and overdue AR/AP items for Zero-PHP Blade rendering.

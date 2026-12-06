@@ -23,6 +23,8 @@ use Modules\Core\Filament\Resources\VoucherResource\Pages\CreateVoucher;
 use Modules\Core\Filament\Resources\VoucherResource\Pages\EditVoucher;
 use Modules\Core\Filament\Resources\VoucherResource\Pages\ListVouchers;
 use Modules\Core\Models\Voucher;
+use Modules\Platform\Enums\CompanyPermission;
+use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use UnitEnum;
 
 /**
@@ -30,6 +32,15 @@ use UnitEnum;
  */
 class VoucherResource extends Resource
 {
+    use RequiresCompanyPermission;
+
+    /**
+     * Return the CompanyPermission required to manage promotional vouchers.
+     */
+    public static function requiredCompanyPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCatalog;
+    }
     /**
      * The Eloquent model managed by this resource.
      */

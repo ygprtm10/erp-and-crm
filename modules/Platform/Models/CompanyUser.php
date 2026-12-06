@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\Pivot;
+use Modules\Platform\Enums\CompanyRole;
 
 /**
  * Pivot model connecting users to tenant companies with branch, role, and ownership metadata.
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\Pivot;
  * @property int $user_id
  * @property int|null $branch_id
  * @property int|null $role_id
+ * @property CompanyRole|null $role
  * @property bool $is_owner
  */
 class CompanyUser extends Pivot
@@ -43,6 +45,7 @@ class CompanyUser extends Pivot
     protected function casts(): array
     {
         return [
+            'role' => CompanyRole::class,
             'is_owner' => 'boolean',
         ];
     }
