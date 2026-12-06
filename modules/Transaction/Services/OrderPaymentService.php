@@ -744,7 +744,7 @@ class OrderPaymentService
                     'payment_status' => $isFullyPaid ? PaymentStatus::Paid : PaymentStatus::Partial,
                 ];
 
-                /** Automatically complete POS orders once fully paid while preserving operational pipelines for Web/QR/Laundry. */
+                /** Automatically complete POS orders once fully paid while leaving invoice fulfillment explicit. */
                 if ($isFullyPaid && $lockedOrder->channel === OrderChannel::Pos && $lockedOrder->order_status === OrderStatus::Pending) {
                     $orderUpdates['order_status'] = OrderStatus::Completed;
                 }

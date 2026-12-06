@@ -48,12 +48,12 @@ class WhatsAppLogResource extends Resource
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Settings';
+    protected static string|UnitEnum|null $navigationGroup = 'Langganan & Pengaturan';
 
     /**
-     * Sort order inside the Settings navigation group.
+     * Sort order inside the Langganan & Pengaturan navigation group.
      */
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 4;
 
     /**
      * Prevent creating log rows manually outside FonnteWhatsAppService.

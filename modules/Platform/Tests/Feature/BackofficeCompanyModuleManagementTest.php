@@ -17,11 +17,10 @@ use Modules\Platform\Filament\Admin\Resources\CompanyResource\RelationManagers\C
 use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
-use Modules\Web\Filament\Pages\LaundryIntakePage;
 use Tests\TestCase;
 
 /**
- * Feature tests verifying Backoffice CompanyResource module & bundle UI and real-time tenant enforcement.
+ * Feature tests verifying Backoffice CompanyResource module & Kledo bundle UI and real-time tenant enforcement.
  */
 class BackofficeCompanyModuleManagementTest extends TestCase
 {
@@ -77,123 +76,119 @@ class BackofficeCompanyModuleManagementTest extends TestCase
     }
 
     /**
-     * Ensure Atur Modul table action grants laundry access immediately and revoking pos immediately blocks /pos/{slug}.
+     * Ensure Atur Modul table action grants POS access immediately on CV Mandiri Jasa and revoking it blocks /pos/{slug}.
      */
-    public function test_manage_modules_table_action_grants_laundry_and_revokes_pos_in_real_time(): void
+    public function test_manage_modules_table_action_grants_and_revokes_pos_in_real_time(): void
     {
-        /** Arrange Super Admin, Toko Maju (initially pos + accounting), and module IDs. */
+        /** Arrange Super Admin, CV Mandiri Jasa (initially accounting + inventory without pos), and module IDs. */
         $this->seed(DatabaseSeeder::class);
 
         $superAdmin = User::query()->where('email', 'admin@test.com')->firstOrFail();
-        $owner = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $jasaOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
 
         $pos = SaasModule::query()->where('slug', 'pos')->firstOrFail();
         $accounting = SaasModule::query()->where('slug', 'accounting')->firstOrFail();
-        $laundry = SaasModule::query()->where('slug', 'laundry')->firstOrFail();
+        $inventory = SaasModule::query()->where('slug', 'inventory')->firstOrFail();
 
-        $this->assertFalse($tokoMaju->hasActiveModule('laundry'));
-        $this->assertTrue($tokoMaju->hasActiveModule('pos'));
+        $this->assertFalse($cvMandiri->hasActiveModule('pos'));
+        $this->assertTrue($cvMandiri->hasActiveModule('accounting'));
+        $this->assertTrue($cvMandiri->hasActiveModule('inventory'));
 
-        /** Act 1: Super Admin uses ListCompanies "Atur Modul" action to add laundry alongside pos and accounting. */
+        /** Act 1: Super Admin uses ListCompanies "Atur Modul" action to add POS to CV Mandiri Jasa. */
         $this->actingAs($superAdmin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ListCompanies::class)
-            ->assertCanSeeTableRecords([$tokoMaju])
-            ->filterTable('active_module', $laundry->getKey())
-            ->assertCanNotSeeTableRecords([$tokoMaju])
+            ->assertCanSeeTableRecords([$cvMandiri])
+            ->filterTable('active_module', $pos->getKey())
+            ->assertCanNotSeeTableRecords([$cvMandiri])
             ->resetTableFilters()
-            ->callTableAction('manageModules', $tokoMaju, data: [
-                'module_ids' => [$pos->getKey(), $accounting->getKey(), $laundry->getKey()],
+            ->callTableAction('manageModules', $cvMandiri, data: [
+                'module_ids' => [$accounting->getKey(), $inventory->getKey(), $pos->getKey()],
                 'is_lifetime' => false,
                 'expires_at' => now()->addDays(30)->format('Y-m-d H:i:s'),
-                'notes' => 'Aktivasi modul laundry untuk Toko Maju',
+                'notes' => 'Aktivasi modul POS untuk CV Mandiri Jasa',
             ])
             ->assertHasNoTableActionErrors()
-            ->filterTable('active_module', $laundry->getKey())
-            ->assertCanSeeTableRecords([$tokoMaju]);
+            ->filterTable('active_module', $pos->getKey())
+            ->assertCanSeeTableRecords([$cvMandiri]);
 
-        $this->assertTrue($tokoMaju->hasActiveModule('laundry'));
+        $this->assertTrue($cvMandiri->hasActiveModule('pos'));
 
-        /** Verify tenant owner can now open the Laundry module page in /app/toko-maju immediately. */
-        $this->actingAs($owner);
-        Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
-        $laundryUrl = LaundryIntakePage::getUrl(['tenant' => $tokoMaju]);
+        /** Verify tenant owner can now open /pos/cv-mandiri-jasa immediately. */
+        $this->actingAs($jasaOwner)
+            ->get('/pos/'.$cvMandiri->slug)
+            ->assertOk();
 
-        $this->get($laundryUrl)->assertOk();
-        $this->get('/pos/'.$tokoMaju->slug)->assertOk();
-
-        /** Act 2: Super Admin revokes POS via "Atur Modul" keeping only accounting and laundry. */
+        /** Act 2: Super Admin revokes POS via "Atur Modul" keeping only accounting and inventory. */
         $this->flushSession();
         Filament::setTenant(null, isQuiet: true);
         $this->actingAs($superAdmin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ListCompanies::class)
-            ->callTableAction('manageModules', $tokoMaju, data: [
-                'module_ids' => [$accounting->getKey(), $laundry->getKey()],
+            ->callTableAction('manageModules', $cvMandiri, data: [
+                'module_ids' => [$accounting->getKey(), $inventory->getKey()],
                 'is_lifetime' => true,
-                'notes' => 'Cabut akses POS Toko Maju',
+                'notes' => 'Cabut akses POS CV Mandiri Jasa',
             ])
             ->assertHasNoTableActionErrors();
 
-        $this->assertFalse($tokoMaju->hasActiveModule('pos'));
+        $this->assertFalse($cvMandiri->hasActiveModule('pos'));
 
-        /** Verify tenant owner is immediately denied (403 Forbidden) on /pos/toko-maju. */
-        $this->actingAs($owner)
-            ->get('/pos/'.$tokoMaju->slug)
+        /** Verify tenant owner is immediately denied (403 Forbidden) on /pos/cv-mandiri-jasa. */
+        $this->actingAs($jasaOwner)
+            ->get('/pos/'.$cvMandiri->slug)
             ->assertForbidden();
     }
 
     /**
-     * Ensure Terapkan Paket table action applies bundle modules cleanly in merge and replace modes.
+     * Ensure Terapkan Paket table action applies Kledo Starter, Pro, and Elite bundles cleanly in merge and replace modes.
      */
     public function test_apply_bundle_table_action_applies_merge_and_replace_modes_accurately(): void
     {
-        /** Arrange Super Admin, Kost Harmoni (initially membership + accounting + web), and bundles. */
+        /** Arrange Super Admin, CV Mandiri Jasa (initially Pro: accounting + inventory), and Kledo bundles. */
         $this->seed(DatabaseSeeder::class);
 
         $superAdmin = User::query()->where('email', 'admin@test.com')->firstOrFail();
-        $kostHarmoni = Company::query()->where('slug', 'kost-harmoni')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
 
-        $retailBundle = SaasBundle::query()->where('slug', 'paket-warung-retail')->firstOrFail();
-        $laundryBundle = SaasBundle::query()->where('slug', 'paket-laundry')->firstOrFail();
+        $eliteBundle = SaasBundle::query()->where('slug', 'elite')->firstOrFail();
+        $proBundle = SaasBundle::query()->where('slug', 'pro')->firstOrFail();
 
         $this->actingAs($superAdmin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        /** Act 1: Apply Paket Warung & Retail (pos, accounting) in merge mode -> membership and web must remain active. */
+        /** Act 1: Apply Elite bundle (accounting, inventory, pos) in merge mode -> all 3 modules active. */
         Livewire::test(ListCompanies::class)
-            ->callTableAction('applyBundle', $kostHarmoni, data: [
-                'bundle_id' => $retailBundle->getKey(),
+            ->callTableAction('applyBundle', $cvMandiri, data: [
+                'bundle_id' => $eliteBundle->getKey(),
                 'mode' => 'merge',
                 'is_lifetime' => false,
                 'expires_at' => now()->addDays(30)->format('Y-m-d H:i:s'),
-                'notes' => 'Tambah paket retail ke Kost Harmoni',
+                'notes' => 'Upgrade ke paket Elite',
             ])
             ->assertHasNoTableActionErrors();
 
-        $this->assertTrue($kostHarmoni->hasActiveModule('membership'));
-        $this->assertTrue($kostHarmoni->hasActiveModule('web'));
-        $this->assertTrue($kostHarmoni->hasActiveModule('pos'));
-        $this->assertTrue($kostHarmoni->hasActiveModule('accounting'));
+        $this->assertTrue($cvMandiri->hasActiveModule('accounting'));
+        $this->assertTrue($cvMandiri->hasActiveModule('inventory'));
+        $this->assertTrue($cvMandiri->hasActiveModule('pos'));
 
-        /** Act 2: Apply Paket Laundry (laundry, pos, accounting, web) in replace mode -> active modules match bundle exactly. */
+        /** Act 2: Apply Pro bundle (accounting, inventory) in replace mode -> POS must be revoked. */
         Livewire::test(ListCompanies::class)
-            ->callTableAction('applyBundle', $kostHarmoni, data: [
-                'bundle_id' => $laundryBundle->getKey(),
+            ->callTableAction('applyBundle', $cvMandiri, data: [
+                'bundle_id' => $proBundle->getKey(),
                 'mode' => 'replace',
                 'is_lifetime' => true,
-                'notes' => 'Ganti ke paket laundry penuh',
+                'notes' => 'Downgrade ke paket Pro',
             ])
             ->assertHasNoTableActionErrors();
 
-        $expectedModuleIds = collect($laundryBundle->module_ids)->map(static fn (mixed $id): int => (int) $id)->sort()->values()->all();
+        $expectedModuleIds = collect($proBundle->module_ids)->map(static fn (mixed $id): int => (int) $id)->sort()->values()->all();
         $actualModuleIds = CompanyModule::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $kostHarmoni->getKey())
+            ->where('company_id', $cvMandiri->getKey())
             ->where('status', 'active')
             ->pluck('module_id')
             ->map(static fn (mixed $id): int => (int) $id)
@@ -202,12 +197,13 @@ class BackofficeCompanyModuleManagementTest extends TestCase
             ->all();
 
         $this->assertSame($expectedModuleIds, $actualModuleIds);
-        $this->assertFalse($kostHarmoni->hasActiveModule('membership'));
-        $this->assertTrue($kostHarmoni->hasActiveModule('laundry'));
+        $this->assertFalse($cvMandiri->hasActiveModule('pos'));
+        $this->assertTrue($cvMandiri->hasActiveModule('accounting'));
+        $this->assertTrue($cvMandiri->hasActiveModule('inventory'));
     }
 
     /**
-     * Ensure CompanyModulesRelationManager renders owned modules, extends expiry, and revokes single modules.
+     * Ensure CompanyModulesRelationManager renders owned modules, extends expiry, revokes, and re-adds single modules.
      */
     public function test_company_modules_relation_manager_updates_expiry_and_revokes_single_module(): void
     {
@@ -268,23 +264,22 @@ class BackofficeCompanyModuleManagementTest extends TestCase
             ->get('/pos/'.$tokoMaju->slug)
             ->assertForbidden();
 
-        /** Act 3: Add Laundry module back using CompanyModulesRelationManager addModule header action. */
+        /** Act 3: Add POS module back using CompanyModulesRelationManager addModule header action. */
         $this->actingAs($superAdmin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $laundryModule = SaasModule::query()->where('slug', 'laundry')->firstOrFail();
 
         Livewire::test(CompanyModulesRelationManager::class, [
             'ownerRecord' => $tokoMaju,
             'pageClass' => ViewCompany::class,
         ])
             ->callTableAction('addModule', data: [
-                'module_id' => $laundryModule->getKey(),
+                'module_id' => $posModule->getKey(),
                 'is_lifetime' => false,
                 'expires_at' => now()->addDays(15)->format('Y-m-d H:i:s'),
-                'notes' => 'Tambah modul laundry dari relation manager',
+                'notes' => 'Aktifkan kembali modul POS dari relation manager',
             ])
             ->assertHasNoTableActionErrors();
 
-        $this->assertTrue($tokoMaju->hasActiveModule('laundry'));
+        $this->assertTrue($tokoMaju->hasActiveModule('pos'));
     }
 }

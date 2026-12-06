@@ -47,18 +47,18 @@ class SaasSubscriptionFlowTest extends TestCase
      */
     public function test_platform_subscription_webhook_endpoint_settles_and_is_idempotent(): void
     {
-        /** Arrange seeded catalog and Toko Maju (initially lacks Membership module). */
+        /** Arrange seeded catalog and CV Mandiri Jasa (initially lacks POS module). */
         $this->seed(DatabaseSeeder::class);
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $membership = SaasModule::query()->where('slug', 'membership')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
+        $pos = SaasModule::query()->where('slug', 'pos')->firstOrFail();
 
-        $this->assertFalse($tokoMaju->hasActiveModule('membership'));
+        $this->assertFalse($cvMandiri->hasActiveModule('pos'));
 
         $subscription = SaasSubscription::query()->withoutGlobalScope('company')->create([
-            'company_id' => $tokoMaju->getKey(),
-            'order_number' => 'SUB-20261128-TKM001',
-            'module_ids' => [$membership->getKey()],
+            'company_id' => $cvMandiri->getKey(),
+            'order_number' => 'SUB-20261128-JSA001',
+            'module_ids' => [$pos->getKey()],
             'amount' => '297000.0000',
             'duration_months' => 3,
             'status' => SubscriptionStatus::Pending,
@@ -82,14 +82,14 @@ class SaasSubscriptionFlowTest extends TestCase
             'signature_key' => hash('sha512', $subscription->order_number.'200'.'297000.00'.self::PLATFORM_SERVER_KEY),
         ];
 
-        /** Accept valid settlement webhook and activate Membership for Toko Maju. */
+        /** Accept valid settlement webhook and activate POS for CV Mandiri Jasa. */
         $this->postJson('/api/v1/platform/webhooks/midtrans', $validPayload)
             ->assertOk()
             ->assertJsonPath('status', 'ok')
-            ->assertJsonPath('order_number', 'SUB-20261128-TKM001')
+            ->assertJsonPath('order_number', 'SUB-20261128-JSA001')
             ->assertJsonPath('subscription_status', 'paid');
 
-        $this->assertTrue($tokoMaju->refresh()->hasActiveModule('membership'));
+        $this->assertTrue($cvMandiri->refresh()->hasActiveModule('pos'));
 
         /** Replay duplicate webhook and confirm idempotent 200 response. */
         $this->postJson('/api/v1/platform/webhooks/midtrans', $validPayload)
@@ -112,70 +112,70 @@ class SaasSubscriptionFlowTest extends TestCase
             ], 201),
         ]);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+        $jasaOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
+        $tokoOwner = User::query()->where('email', 'owner@test.com')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
 
-        $paketWarung = SaasBundle::query()->where('slug', 'paket-warung-retail')->firstOrFail();
-        $membership = SaasModule::query()->where('slug', 'membership')->firstOrFail();
+        $proBundle = SaasBundle::query()->where('slug', 'pro')->firstOrFail();
+        $pos = SaasModule::query()->where('slug', 'pos')->firstOrFail();
 
-        /** Create a pre-existing invoice owned strictly by Gym Sehat. */
+        /** Create a pre-existing invoice owned strictly by Toko Maju. */
         SaasSubscription::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'order_number' => 'SUB-GYM-ISOLATED-01',
-            'module_ids' => [$membership->getKey()],
+            'company_id' => $tokoMaju->getKey(),
+            'order_number' => 'SUB-TOKO-ISOLATED-01',
+            'module_ids' => [$pos->getKey()],
             'amount' => '99000.0000',
             'duration_months' => 1,
             'status' => SubscriptionStatus::Pending,
-            'payment_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/gym-only',
+            'payment_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/toko-only',
         ]);
 
-        /** Act as Toko Maju owner and execute bundle + add-on checkout modals. */
-        $this->actingAs($owner1);
+        /** Act as CV Mandiri Jasa owner and execute bundle + add-on checkout modals. */
+        $this->actingAs($jasaOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($cvMandiri, isQuiet: true);
 
         $component = Livewire::test(ActiveModulesPage::class)
-            ->assertSee('Paket Warung & Retail')
-            ->assertDontSee('SUB-GYM-ISOLATED-01')
+            ->assertSee('Pro')
+            ->assertDontSee('SUB-TOKO-ISOLATED-01')
             ->callAction('checkoutBundle', data: [
                 'duration_months' => '3',
             ], arguments: [
-                'bundleId' => $paketWarung->getKey(),
+                'bundleId' => $proBundle->getKey(),
             ])
             ->assertHasNoActionErrors();
 
-        $tokoBundleInvoice = SaasSubscription::query()
+        $jasaBundleInvoice = SaasSubscription::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $tokoMaju->getKey())
+            ->where('company_id', $cvMandiri->getKey())
             ->firstOrFail();
 
-        $this->assertStringStartsWith('SUB-', $tokoBundleInvoice->order_number);
-        $this->assertSame('597000.0000', $tokoBundleInvoice->amount);
-        $component->assertSee($tokoBundleInvoice->order_number);
+        $this->assertStringStartsWith('SUB-', $jasaBundleInvoice->order_number);
+        $this->assertSame('597000.0000', $jasaBundleInvoice->amount);
+        $component->assertSee($jasaBundleInvoice->order_number);
 
         $component->callAction('checkoutModule', data: [
             'duration_months' => '1',
         ], arguments: [
-            'moduleId' => $membership->getKey(),
+            'moduleId' => $pos->getKey(),
         ])->assertHasNoActionErrors();
 
-        $this->assertSame(2, SaasSubscription::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        $this->assertSame(2, SaasSubscription::query()->withoutGlobalScope('company')->where('company_id', $cvMandiri->getKey())->count());
 
         $this->flushSession();
 
-        /** Switch to Gym Sehat owner and verify strict isolation of subscription history. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Switch to Toko Maju owner and verify strict isolation of subscription history. */
+        $this->actingAs($tokoOwner);
+        Filament::setTenant($tokoMaju, isQuiet: true);
 
         Livewire::test(ActiveModulesPage::class)
-            ->assertSee('SUB-GYM-ISOLATED-01')
-            ->assertDontSee($tokoBundleInvoice->order_number);
+            ->assertSee('SUB-TOKO-ISOLATED-01')
+            ->assertDontSee($jasaBundleInvoice->order_number);
     }
 
     /**
-     * Ensure public SaaS landing page at GET / returns 200 and renders dynamic bundles, modules, and portal CTAs.
+     * Ensure public SaaS landing page at GET / returns 200 and renders dynamic Kledo bundles, modules, and portal CTAs.
      */
     public function test_public_landing_page_displays_dynamic_bundles_modules_and_login_ctas(): void
     {
@@ -185,12 +185,12 @@ class SaasSubscriptionFlowTest extends TestCase
         /** Act and assert HTTP 200 with dynamic database bundles, modules, and CTA links. */
         $this->get('/')
             ->assertOk()
-            ->assertSee('9 Domain Operasional Terpadu')
-            ->assertSee('Paket Warung &amp; Retail', false)
-            ->assertSee('Paket Kafe &amp; F&amp;B', false)
-            ->assertSee('Paket All-in-One')
-            ->assertSee('Point of Sale (POS)')
-            ->assertSee('Accounting &amp; Double-Entry', false)
+            ->assertSee('4 Pilar Operasional Terpadu')
+            ->assertSee('Starter')
+            ->assertSee('Pro')
+            ->assertSee('Elite')
+            ->assertSee('Kasir POS')
+            ->assertSee('Akuntansi &amp; Laporan Keuangan', false)
             ->assertSee('/app/login')
             ->assertSee('/backoffice/login');
     }

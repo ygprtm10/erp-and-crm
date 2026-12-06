@@ -52,17 +52,17 @@ class AccountResource extends Resource
     /**
      * The navigation label displayed in the tenant sidebar.
      */
-    protected static ?string $navigationLabel = 'Chart of Accounts';
+    protected static ?string $navigationLabel = 'Daftar Akun (COA)';
 
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Akuntansi';
+    protected static string|UnitEnum|null $navigationGroup = 'Akuntansi & Laporan';
 
     /**
-     * Sort order inside the Akuntansi navigation group.
+     * Sort order inside the Akuntansi & Laporan navigation group.
      */
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 1;
 
     /**
      * Return the required module slug controlling access to this resource.

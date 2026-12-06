@@ -42,14 +42,19 @@ class BranchResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMapPin;
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The navigation label displayed in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Master Data';
+    protected static ?string $navigationLabel = 'Cabang & Gudang';
 
     /**
-     * Sort order inside the Master Data navigation group.
+     * The navigation group in the tenant sidebar.
      */
-    protected static ?int $navigationSort = 1;
+    protected static string|UnitEnum|null $navigationGroup = 'Produk & Inventori';
+
+    /**
+     * Sort order inside the Produk & Inventori navigation group.
+     */
+    protected static ?int $navigationSort = 4;
 
     /**
      * Define the create/edit form schema for Branch records.

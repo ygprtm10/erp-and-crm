@@ -93,9 +93,9 @@ class CoreResourcesCrudAndIsolationTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+        $owner2 = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
         $this->actingAs($owner1);
         Filament::setCurrentPanel(Filament::getPanel('app'));
@@ -169,15 +169,15 @@ class CoreResourcesCrudAndIsolationTest extends TestCase
 
         $this->assertSame(1, ProductDiscount::query()->where('product_variant_id', $newVariant->getKey())->count());
 
-        /** Switch to Gym Sehat and confirm scopedUnique allows reusing code CAB-02 in another company. */
+        /** Switch to Rusunawa Sejahtera and confirm scopedUnique allows reusing code CAB-02 in another company. */
         $this->flushSession();
         $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         Livewire::test(CreateBranch::class)
             ->fillForm([
                 'code' => 'CAB-02',
-                'name' => 'Gym Sehat Cabang 2',
+                'name' => 'Rusunawa Cabang 2',
                 'is_main' => false,
             ])
             ->call('create')
@@ -191,49 +191,41 @@ class CoreResourcesCrudAndIsolationTest extends TestCase
      */
     public function test_enforces_strict_cross_tenant_isolation_across_core_resources(): void
     {
-        /** Arrange seeded datasets for Toko Maju and Gym Sehat. */
+        /** Arrange seeded datasets for Toko Maju and Rusunawa Sejahtera. */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
         $tokoBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $otherBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
         $tokoContact = Contact::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymContact = Contact::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $otherContact = Contact::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
         $tokoCategory = Category::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymCategory = Category::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $otherCategory = Category::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
         $tokoProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $otherProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
         $tokoVoucher = Voucher::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymVoucher = Voucher::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
-            'code' => 'GYMFIT',
-            'discount_type' => DiscountType::Percent->value,
-            'discount_value' => '10.0000',
-            'min_order_amount' => '0.0000',
-            'quota' => 10,
-            'used_count' => 0,
-        ]);
+        $otherVoucher = Voucher::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
 
         $this->actingAs($owner1);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($tokoMaju, isQuiet: true);
 
         /** Assert each Livewire resource table displays only Toko Maju records. */
-        Livewire::test(ListBranches::class)->assertCanSeeTableRecords([$tokoBranch])->assertCanNotSeeTableRecords([$gymBranch]);
-        Livewire::test(ListContacts::class)->assertCanSeeTableRecords([$tokoContact])->assertCanNotSeeTableRecords([$gymContact]);
-        Livewire::test(ListCategories::class)->assertCanSeeTableRecords([$tokoCategory])->assertCanNotSeeTableRecords([$gymCategory]);
-        Livewire::test(ListProducts::class)->assertCanSeeTableRecords([$tokoProduct])->assertCanNotSeeTableRecords([$gymProduct]);
-        Livewire::test(ListVouchers::class)->assertCanSeeTableRecords([$tokoVoucher])->assertCanNotSeeTableRecords([$gymVoucher]);
+        Livewire::test(ListBranches::class)->assertCanSeeTableRecords([$tokoBranch])->assertCanNotSeeTableRecords([$otherBranch]);
+        Livewire::test(ListContacts::class)->assertCanSeeTableRecords([$tokoContact])->assertCanNotSeeTableRecords([$otherContact]);
+        Livewire::test(ListCategories::class)->assertCanSeeTableRecords([$tokoCategory])->assertCanNotSeeTableRecords([$otherCategory]);
+        Livewire::test(ListProducts::class)->assertCanSeeTableRecords([$tokoProduct])->assertCanNotSeeTableRecords([$otherProduct]);
+        Livewire::test(ListVouchers::class)->assertCanSeeTableRecords([$tokoVoucher])->assertCanNotSeeTableRecords([$otherVoucher]);
 
-        /** Assert direct edit URLs targeting Gym Sehat record IDs under Toko Maju return 404 Not Found. */
-        $this->get('/app/'.$tokoMaju->slug.'/branches/'.$gymBranch->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/contacts/'.$gymContact->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/categories/'.$gymCategory->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/products/'.$gymProduct->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/vouchers/'.$gymVoucher->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$gymSehat->slug.'/products')->assertNotFound();
+        /** Assert direct edit URLs targeting Rusunawa Sejahtera record IDs under Toko Maju return 404 Not Found. */
+        $this->get('/app/'.$tokoMaju->slug.'/branches/'.$otherBranch->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/contacts/'.$otherContact->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/categories/'.$otherCategory->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/products/'.$otherProduct->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/vouchers/'.$otherVoucher->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$rusunawa->slug.'/products')->assertNotFound();
     }
 }

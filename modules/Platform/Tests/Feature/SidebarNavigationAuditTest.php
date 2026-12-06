@@ -28,7 +28,7 @@ use Modules\Transaction\Models\Order;
 use Tests\TestCase;
 
 /**
- * Anti-regression audit verifying Filament sidebar navigation across all 9 modules and panels.
+ * Anti-regression audit verifying Kledo-aligned Filament sidebar navigation and 404 removal of non-Kledo routes.
  */
 class SidebarNavigationAuditTest extends TestCase
 {
@@ -45,173 +45,116 @@ class SidebarNavigationAuditTest extends TestCase
     }
 
     /**
-     * Ensure Toko Maju (pos + accounting) sees Core, POS, Accounting, Billing, Settings and no inactive modules.
+     * Ensure Elite tenants (Rusunawa Sejahtera & Toko Maju) display the exact Kledo sidebar hierarchy and live /pos & /pay access.
      */
-    public function test_toko_maju_sidebar_displays_core_pos_accounting_and_hides_inactive_modules(): void
+    public function test_elite_tenants_display_exact_kledo_sidebar_and_working_app_pos_pay_panels(): void
     {
-        /** Arrange seeded demo data and Toko Maju owner. */
+        /** Arrange seeded demo data and Rusunawa Sejahtera Elite owner. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
-        /** Act by authenticating and requesting the tenant panel root to resolve live Filament navigation. */
-        $this->actingAs($owner)
-            ->get('/app/'.$tokoMaju->slug)
+        /** Act by authenticating and requesting /app/rusunawa-sejahtera to resolve live Filament navigation. */
+        $this->actingAs($rusunawaOwner)
+            ->get('/app/'.$rusunawa->slug)
             ->assertOk();
 
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
 
-        /** Assert all Core groups and items are present. */
-        $this->assertSame(['Branches', 'Categories', 'Products', 'Vouchers'], array_keys($navigation['Master Data'] ?? []));
-        $this->assertSame(['Contacts'], array_keys($navigation['CRM'] ?? []));
-        $this->assertSame(['Inventory Stocks'], array_keys($navigation['Inventori'] ?? []));
+        /** Assert exact Kledo navigation groups and ordered Indonesian labels. */
+        $expectedGroups = [
+            'Penjualan' => ['Tagihan Penjualan', 'Verifikasi Pembayaran'],
+            'Kasir POS' => ['Buka Kasir POS', 'Shift Kasir'],
+            'Biaya' => ['Biaya & Pengeluaran'],
+            'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
+            'Kontak' => ['Kontak'],
+            'Akuntansi & Laporan' => ['Daftar Akun (COA)', 'Jurnal Umum', 'Laporan Keuangan'],
+            'Langganan & Pengaturan' => ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp'],
+        ];
 
-        /** Assert Transaction + POS items are present with Kasir POS pointing to /pos/toko-maju and adaptive Riwayat Penjualan label. */
-        $this->assertSame(
-            ['Kasir POS', 'Riwayat Penjualan', 'Verifikasi Pembayaran', 'Shift Kasir'],
-            array_keys($navigation['Transaksi & POS'] ?? []),
-        );
-        $this->assertStringEndsWith('/pos/toko-maju', $navigation['Transaksi & POS']['Kasir POS']);
-        $this->assertStringEndsWith('/app/toko-maju/orders', $navigation['Transaksi & POS']['Riwayat Penjualan']);
+        foreach ($expectedGroups as $group => $expectedLabels) {
+            $this->assertArrayHasKey($group, $navigation, "Missing navigation group: {$group}");
+            $this->assertSame($expectedLabels, array_keys($navigation[$group]), "Mismatch in group: {$group}");
+        }
 
-        /** Assert Accounting, Billing, and Settings groups are present. */
-        $this->assertSame(
-            ['Financial Reports', 'Chart of Accounts', 'Expenses', 'Journals'],
-            array_keys($navigation['Akuntansi'] ?? []),
-        );
-        $this->assertSame(['Active Modules'], array_keys($navigation['Billing'] ?? []));
-        $this->assertSame(
-            ['Company Settings', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp'],
-            array_keys($navigation['Settings'] ?? []),
-        );
+        $this->assertStringEndsWith('/pos/rusunawa-sejahtera', $navigation['Kasir POS']['Buka Kasir POS']);
+        $this->assertStringEndsWith('/app/rusunawa-sejahtera/orders', $navigation['Penjualan']['Tagihan Penjualan']);
 
-        /** Assert inactive modules and their groups do not appear in Toko Maju's sidebar. */
+        /** Assert legacy non-Kledo groups never appear in the sidebar. */
         foreach (['Membership', 'HRIS & Payroll', 'IoT Absensi', 'KPI Karyawan', 'Operasional Laundry', 'Web & Katalog'] as $forbiddenGroup) {
             $this->assertArrayNotHasKey($forbiddenGroup, $navigation);
         }
 
-        $this->assertArrayNotHasKey('Meja & QR Order', $navigation['Transaksi & POS']);
-        $this->assertArrayNotHasKey('Layar Dapur (KDS)', $navigation['Transaksi & POS']);
+        /** Assert dedicated /pos panel works for Elite tenant and guest /pay portal works for seeded unpaid invoice. */
+        $this->actingAs($rusunawaOwner)
+            ->get('/pos/'.$rusunawa->slug)
+            ->assertOk();
+
+        $this->flushSession();
+        Filament::setTenant(null, isQuiet: true);
+
+        $this->get('/pay/rusunawa-sejahtera/INV-RSN-001')
+            ->assertOk()
+            ->assertSee('Rusunawa Sejahtera')
+            ->assertSee('INV-RSN-001');
     }
 
     /**
-     * Ensure Gym Sehat (membership + accounting + web) sees Core, Membership, Accounting, Web and hides POS/QR/HRIS/IoT/KPI/Laundry.
+     * Ensure Pro tenant without POS (CV Mandiri Jasa) hides Kasir POS, creates invoices cleanly, and stays blocked from /pos (403).
      */
-    public function test_gym_sehat_sidebar_displays_membership_accounting_web_and_hides_pos_and_other_modules(): void
+    public function test_pro_tenant_without_pos_hides_kasir_pos_group_and_stays_blocked_from_pos_routes(): void
     {
-        /** Arrange seeded demo data and Gym Sehat owner. */
+        /** Arrange seeded CV Mandiri Jasa (accounting + inventory, without pos). */
         $this->seed(DatabaseSeeder::class);
 
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $jasaOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
 
-        /** Act by authenticating and loading Gym Sehat's /app panel. */
-        $this->actingAs($owner2)
-            ->get('/app/'.$gymSehat->slug)
+        $this->actingAs($jasaOwner)
+            ->get('/app/'.$cvMandiri->slug)
             ->assertOk();
 
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
 
-        /** Assert Core, Membership, Accounting, Web & Katalog, Billing, Settings, and Transaksi & Tagihan items are shown. */
-        $this->assertSame(['Branches', 'Categories', 'Products', 'Vouchers'], array_keys($navigation['Master Data'] ?? []));
-        $this->assertSame(['Contacts'], array_keys($navigation['CRM'] ?? []));
-        $this->assertSame(['Tagihan & Transaksi', 'Verifikasi Pembayaran'], array_keys($navigation['Transaksi & Tagihan'] ?? []));
-        $this->assertStringEndsWith('/app/gym-sehat/orders', $navigation['Transaksi & Tagihan']['Tagihan & Transaksi']);
-        $this->assertStringEndsWith('/app/gym-sehat/payment-verifications', $navigation['Transaksi & Tagihan']['Verifikasi Pembayaran']);
+        /** Assert Penjualan, Biaya, Produk & Inventori, Kontak, Akuntansi & Laporan, and Langganan & Pengaturan appear without Kasir POS. */
+        $this->assertSame(['Tagihan Penjualan', 'Verifikasi Pembayaran'], array_keys($navigation['Penjualan'] ?? []));
+        $this->assertArrayNotHasKey('Kasir POS', $navigation);
+        $this->assertSame(['Biaya & Pengeluaran'], array_keys($navigation['Biaya'] ?? []));
         $this->assertSame(
-            ['Financial Reports', 'Chart of Accounts', 'Expenses', 'Journals'],
-            array_keys($navigation['Akuntansi'] ?? []),
+            ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
+            array_keys($navigation['Produk & Inventori'] ?? []),
         );
+        $this->assertSame(['Kontak'], array_keys($navigation['Kontak'] ?? []));
         $this->assertSame(
-            ['Meja Check-In Gym', 'Paket Membership', 'Member Aktif', 'Riwayat Check-In'],
-            array_keys($navigation['Membership Gym'] ?? []),
-        );
-        $this->assertSame(['Pengaturan Website', 'Banner Storefront'], array_keys($navigation['Web & Katalog'] ?? []));
-        $this->assertSame(['Active Modules'], array_keys($navigation['Billing'] ?? []));
-        $this->assertSame(
-            ['Company Settings', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp'],
-            array_keys($navigation['Settings'] ?? []),
+            ['Daftar Akun (COA)', 'Jurnal Umum', 'Laporan Keuangan'],
+            array_keys($navigation['Akuntansi & Laporan'] ?? []),
         );
 
-        /** Assert Inventori, POS, QR Order, KDS, HRIS, IoT, KPI, and Laundry groups are completely hidden. */
-        foreach (['Inventori', 'Transaksi & POS', 'HRIS & Payroll', 'IoT Absensi', 'KPI Karyawan', 'Operasional Laundry'] as $forbiddenGroup) {
-            $this->assertArrayNotHasKey($forbiddenGroup, $navigation);
-        }
-    }
+        /** Assert core invoice routes return 200 while POS routes return 403 Forbidden. */
+        $this->get('/app/'.$cvMandiri->slug.'/orders')->assertOk();
+        $this->get('/app/'.$cvMandiri->slug.'/orders/create')->assertOk();
+        $this->get('/app/'.$cvMandiri->slug.'/payment-verifications')->assertOk();
+        $this->get('/pos/'.$cvMandiri->slug)->assertForbidden();
+        $this->get('/app/'.$cvMandiri->slug.'/pos-shifts')->assertForbidden();
 
-    /**
-     * Ensure all non-POS demo tenants see Transaksi & Tagihan, access orders & payment verification (200), and stay blocked from POS/QR/KDS (403).
-     */
-    public function test_non_pos_tenants_see_transaksi_dan_tagihan_group_and_stay_blocked_from_pos_routes(): void
-    {
-        /** Arrange seeded demo data across all 5 non-POS demo tenants. */
-        $this->seed(DatabaseSeeder::class);
-
-        $nonPosTenants = [
-            ['email' => 'kost@test.com', 'slug' => 'kost-harmoni'],
-            ['email' => 'owner2@test.com', 'slug' => 'gym-sehat'],
-            ['email' => 'bimbel@test.com', 'slug' => 'bimbel-cerdas'],
-            ['email' => 'jasa@test.com', 'slug' => 'prima-service'],
-            ['email' => 'office@test.com', 'slug' => 'sinergi-karya'],
-        ];
-
-        foreach ($nonPosTenants as $tenantInfo) {
-            $user = User::query()->where('email', $tenantInfo['email'])->firstOrFail();
-            $company = Company::query()->where('slug', $tenantInfo['slug'])->firstOrFail();
-
-            $this->actingAs($user)
-                ->get('/app/'.$company->slug)
-                ->assertOk();
-
-            $navigation = $this->extractNavigationMap(Filament::getNavigation());
-
-            $this->assertArrayHasKey('Transaksi & Tagihan', $navigation, "Missing Transaksi & Tagihan for {$company->slug}");
-            $this->assertSame(
-                ['Tagihan & Transaksi', 'Verifikasi Pembayaran'],
-                array_keys($navigation['Transaksi & Tagihan']),
-                "Unexpected items in Transaksi & Tagihan for {$company->slug}",
-            );
-            $this->assertArrayNotHasKey('Transaksi & POS', $navigation, "Unexpected Transaksi & POS group for {$company->slug}");
-
-            $allLabels = array_merge(...array_map('array_keys', array_values($navigation)));
-            foreach (['Kasir POS', 'Shift Kasir', 'Meja & QR Order', 'Layar Dapur (KDS)'] as $forbiddenItem) {
-                $this->assertNotContains($forbiddenItem, $allLabels, "Forbidden item {$forbiddenItem} visible for {$company->slug}");
-            }
-
-            /** Assert core transaction routes return HTTP 200 while POS and QR routes return HTTP 403. */
-            $this->get('/app/'.$company->slug.'/orders')->assertOk();
-            $this->get('/app/'.$company->slug.'/orders/create')->assertOk();
-            $this->get('/app/'.$company->slug.'/payment-verifications')->assertOk();
-            $this->get('/pos/'.$company->slug)->assertForbidden();
-            $this->get('/app/'.$company->slug.'/pos-shifts')->assertForbidden();
-            $this->get('/app/'.$company->slug.'/pos-tables')->assertForbidden();
-
-            $this->flushSession();
-            Filament::setTenant(null, isQuiet: true);
-        }
-
-        /** Assert Kost Harmoni can create a new invoice order through CreateOrder without pos_shift_id. */
-        $kostOwner = User::query()->where('email', 'kost@test.com')->firstOrFail();
-        $kostHarmoni = Company::query()->where('slug', 'kost-harmoni')->firstOrFail();
-
-        $this->actingAs($kostOwner);
+        /** Assert CV Mandiri Jasa can create a sales invoice via CreateOrder without a POS shift. */
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($kostHarmoni, isQuiet: true);
+        Filament::setTenant($cvMandiri, isQuiet: true);
 
-        $kostBranch = Branch::query()->withoutGlobalScopes()->where('company_id', $kostHarmoni->getKey())->firstOrFail();
-        $kostContact = Contact::query()->withoutGlobalScopes()->where('company_id', $kostHarmoni->getKey())->where('code', 'KST-001')->firstOrFail();
-        $kostVariant = ProductVariant::query()->withoutGlobalScopes()->where('company_id', $kostHarmoni->getKey())->where('sku', 'KST-KAMAR-AC')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScopes()->where('company_id', $cvMandiri->getKey())->firstOrFail();
+        $contact = Contact::query()->withoutGlobalScopes()->where('company_id', $cvMandiri->getKey())->where('code', 'CUST-001')->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScopes()->where('company_id', $cvMandiri->getKey())->where('sku', 'JASA-IT-MTN')->firstOrFail();
 
         Livewire::test(CreateOrder::class)
             ->fillForm([
-                'branch_id' => $kostBranch->getKey(),
-                'contact_id' => $kostContact->getKey(),
+                'branch_id' => $branch->getKey(),
+                'contact_id' => $contact->getKey(),
                 'channel' => OrderChannel::Invoice->value,
-                'notes' => 'Tagihan audit sidebar Kost Harmoni',
+                'notes' => 'Tagihan audit sidebar CV Mandiri Jasa',
                 'items' => [
                     [
-                        'product_variant_id' => $kostVariant->getKey(),
+                        'product_variant_id' => $variant->getKey(),
                         'qty' => '1.00',
                     ],
                 ],
@@ -222,80 +165,45 @@ class SidebarNavigationAuditTest extends TestCase
         $this->assertTrue(
             Order::query()
                 ->withoutGlobalScope('company')
-                ->where('company_id', $kostHarmoni->getKey())
-                ->where('notes', 'Tagihan audit sidebar Kost Harmoni')
+                ->where('company_id', $cvMandiri->getKey())
+                ->where('notes', 'Tagihan audit sidebar CV Mandiri Jasa')
                 ->exists(),
         );
     }
 
     /**
-     * Ensure Nusantara Group (all 9 modules active) displays every single Resource and Custom Page without omissions.
+     * Ensure removed non-Kledo module routes (Web storefront, Membership, Laundry, QR Tables, KDS, HRIS, IoT, KPI) return 404.
      */
-    public function test_nusantara_group_sidebar_displays_all_nine_modules_completely(): void
+    public function test_removed_non_kledo_module_routes_return_not_found(): void
     {
-        /** Arrange seeded demo data and Enterprise owner with all 9 active modules. */
         $this->seed(DatabaseSeeder::class);
 
-        $enterprise = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
 
-        /** Act by authenticating and loading Nusantara Group's /app panel. */
-        $this->actingAs($enterprise)
-            ->get('/app/'.$nusantara->slug)
-            ->assertOk();
+        /** Public removed Web / QR / Laundry tracker routes must return 404. */
+        $this->get('/s/rusunawa-sejahtera')->assertNotFound();
+        $this->get('/qr/demo-token')->assertNotFound();
+        $this->get('/track/rusunawa-sejahtera/INV-RSN-001')->assertNotFound();
 
-        $navigation = $this->extractNavigationMap(Filament::getNavigation());
-
-        $expectedGroups = [
-            'Master Data' => ['Branches', 'Categories', 'Products', 'Vouchers'],
-            'CRM' => ['Contacts'],
-            'Inventori' => ['Inventory Stocks'],
-            'Transaksi & POS' => [
-                'Kasir POS',
-                'Pesanan & Transaksi',
-                'Verifikasi Pembayaran',
-                'Shift Kasir',
-                'Layar Dapur (KDS)',
-                'Meja & QR Order',
-            ],
-            'Akuntansi' => ['Financial Reports', 'Chart of Accounts', 'Expenses', 'Journals'],
-            'Membership' => ['Meja Check-In Member', 'Paket Membership', 'Langganan Member', 'Riwayat Check-In'],
-            'Operasional Laundry' => ['Terima Cucian', 'Papan Operasional Laundry', 'Tahapan Kerja Laundry'],
-            'Web & Katalog' => ['Pengaturan Website', 'Banner Storefront'],
-            'HRIS & Payroll' => ['Departemen', 'Jabatan', 'Shift Kerja', 'Karyawan', 'Absensi', 'Cuti & Izin', 'Payroll & Slip Gaji'],
-            'IoT Absensi' => ['Perangkat ESP32', 'Log Tap IoT', 'Monitor & Panduan IoT'],
-            'KPI Karyawan' => ['Scorecard KPI', 'Indikator KPI', 'Skema Bonus & Grade', 'Periode Penilaian', 'Evaluasi Karyawan'],
-            'Billing' => ['Active Modules'],
-            'Settings' => ['Company Settings', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp'],
+        /** Authenticated tenant routes belonging to removed modules must return 404. */
+        $removedTenantPaths = [
+            '/app/rusunawa-sejahtera/member-subscriptions',
+            '/app/rusunawa-sejahtera/membership-plans',
+            '/app/rusunawa-sejahtera/laundry-intake',
+            '/app/rusunawa-sejahtera/laundry-operations',
+            '/app/rusunawa-sejahtera/kitchen-display',
+            '/app/rusunawa-sejahtera/pos-tables',
+            '/app/rusunawa-sejahtera/website-settings',
+            '/app/rusunawa-sejahtera/employees',
+            '/app/rusunawa-sejahtera/iot-devices',
+            '/app/rusunawa-sejahtera/kpi-evaluations',
         ];
 
-        foreach ($expectedGroups as $group => $expectedLabels) {
-            $this->assertArrayHasKey($group, $navigation, "Missing navigation group: {$group}");
-            $this->assertSame($expectedLabels, array_keys($navigation[$group]), "Mismatch in group: {$group}");
+        $this->actingAs($rusunawaOwner);
+
+        foreach ($removedTenantPaths as $path) {
+            $this->get($path)->assertNotFound();
         }
-    }
-
-    /**
-     * Ensure Kilat Laundry displays Terima Cucian first inside Operasional Laundry and routes cleanly.
-     */
-    public function test_kilat_laundry_sidebar_displays_terima_cucian_at_top_of_operasional_laundry(): void
-    {
-        $this->seed(DatabaseSeeder::class);
-
-        $laundryOwner = User::query()->where('email', 'laundry@test.com')->firstOrFail();
-        $kilatLaundry = Company::query()->where('slug', 'kilat-laundry')->firstOrFail();
-
-        $this->actingAs($laundryOwner)
-            ->get('/app/'.$kilatLaundry->slug)
-            ->assertOk();
-
-        $navigation = $this->extractNavigationMap(Filament::getNavigation());
-
-        $this->assertSame(
-            ['Terima Cucian', 'Papan Operasional Laundry', 'Tahapan Kerja Laundry'],
-            array_keys($navigation['Operasional Laundry'] ?? []),
-        );
-        $this->get($navigation['Operasional Laundry']['Terima Cucian'])->assertOk();
     }
 
     /**
@@ -453,4 +361,3 @@ class SidebarNavigationAuditTest extends TestCase
         return $map;
     }
 }
-

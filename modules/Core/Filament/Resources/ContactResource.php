@@ -45,9 +45,19 @@ class ContactResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
     /**
+     * The navigation label displayed in the tenant sidebar.
+     */
+    protected static ?string $navigationLabel = 'Kontak';
+
+    /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'CRM';
+    protected static string|UnitEnum|null $navigationGroup = 'Kontak';
+
+    /**
+     * Sort order inside the Kontak navigation group.
+     */
+    protected static ?int $navigationSort = 1;
 
     /**
      * Define the create/edit form schema for Contact records.

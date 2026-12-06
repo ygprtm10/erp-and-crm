@@ -16,7 +16,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
-use Modules\Web\Livewire\PublicOrderPaymentPage;
+use Modules\Transaction\Livewire\PublicOrderPaymentPage;
 
 /**
  * Configures the guest-accessible, sidebar-free Filament 5 payment panel at /pay/{companySlug}/{orderNumber}.

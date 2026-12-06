@@ -87,7 +87,7 @@ class PaymentVerificationFlowTest extends TestCase
         $order = app(OrderCreationService::class)->createOrder(
             company: $tokoMaju,
             branch: $branch,
-            channel: OrderChannel::Web,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '2']],
             initialStatus: OrderStatus::Pending,
         );
@@ -148,7 +148,7 @@ class PaymentVerificationFlowTest extends TestCase
      */
     public function test_payment_verification_reject_and_cross_tenant_isolation(): void
     {
-        /** Arrange manual proof submissions on both Toko Maju and Gym Sehat. */
+        /** Arrange manual proof submissions on both Toko Maju and Rusunawa Sejahtera. */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
@@ -156,17 +156,17 @@ class PaymentVerificationFlowTest extends TestCase
         $tokoBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
         $tokoVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('sku', 'KOPI-ARB-250')->firstOrFail();
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $gymVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $rusunBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $rusunVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
 
         $tokoMethod = CompanyBankAccount::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymMethod = CompanyBankAccount::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $rusunMethod = CompanyBankAccount::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
 
         $tokoOrder = app(OrderCreationService::class)->createOrder(
             company: $tokoMaju,
             branch: $tokoBranch,
-            channel: OrderChannel::Web,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $tokoVariant->getKey(), 'qty' => '1']],
             initialStatus: OrderStatus::Pending,
         );
@@ -178,19 +178,19 @@ class PaymentVerificationFlowTest extends TestCase
             senderName: 'Budi',
         );
 
-        $gymOrder = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
-            channel: OrderChannel::Membership,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1']],
+        $rusunOrder = app(OrderCreationService::class)->createOrder(
+            company: $rusunawa,
+            branch: $rusunBranch,
+            channel: OrderChannel::Invoice,
+            items: [['product_variant_id' => $rusunVariant->getKey(), 'qty' => '1']],
             initialStatus: OrderStatus::Pending,
         );
-        $gymPayment = app(OrderPaymentService::class)->submitManualPaymentProof(
-            order: $gymOrder,
-            manualPaymentMethodId: (int) $gymMethod->getKey(),
-            amount: (string) $gymOrder->grand_total,
-            proofImagePath: 'payment-proofs/gym-isolated.jpg',
-            senderName: 'Andi Gym',
+        $rusunPayment = app(OrderPaymentService::class)->submitManualPaymentProof(
+            order: $rusunOrder,
+            manualPaymentMethodId: (int) $rusunMethod->getKey(),
+            amount: (string) $rusunOrder->grand_total,
+            proofImagePath: 'payment-proofs/rusun-isolated.jpg',
+            senderName: 'Andi Penghuni',
         );
 
         /** Act: Authenticate as Toko Maju owner and verify isolation + reject action. */
@@ -200,7 +200,7 @@ class PaymentVerificationFlowTest extends TestCase
 
         Livewire::test(ListPaymentVerifications::class)
             ->assertCanSeeTableRecords([$tokoPayment])
-            ->assertCanNotSeeTableRecords([$gymPayment])
+            ->assertCanNotSeeTableRecords([$rusunPayment])
             ->callAction(TestAction::make('rejectPayment')->table($tokoPayment), data: [
                 'rejection_reason' => 'Nominal transfer tidak sesuai tagihan.',
             ])
@@ -214,7 +214,7 @@ class PaymentVerificationFlowTest extends TestCase
         $this->assertSame(PaymentStatus::Unpaid, $tokoOrder->payment_status);
 
         /** Assert cross-tenant ViewPaymentVerification URL is strictly blocked with 404. */
-        $this->get(ViewPaymentVerification::getUrl(['tenant' => $tokoMaju, 'record' => $gymPayment]))->assertNotFound();
+        $this->get(ViewPaymentVerification::getUrl(['tenant' => $tokoMaju, 'record' => $rusunPayment]))->assertNotFound();
     }
 
     /**
@@ -222,19 +222,19 @@ class PaymentVerificationFlowTest extends TestCase
      */
     public function test_order_resource_shows_pay_link_and_relation_manager_approves_proof(): void
     {
-        /** Arrange an unpaid Toko Maju order with an uploaded manual payment proof. */
+        /** Arrange an unpaid CV Mandiri Jasa (manual_only) invoice with an uploaded manual payment proof. */
         $this->seed(DatabaseSeeder::class);
 
-        $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('sku', 'KOPI-ARB-250')->firstOrFail();
-        $bankMethod = CompanyBankAccount::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
+        $jasaOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $cvMandiri->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $cvMandiri->getKey())->where('sku', 'JASA-IT-MTN')->firstOrFail();
+        $bankMethod = CompanyBankAccount::query()->withoutGlobalScope('company')->where('company_id', $cvMandiri->getKey())->firstOrFail();
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $tokoMaju,
+            company: $cvMandiri,
             branch: $branch,
-            channel: OrderChannel::Web,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1']],
             initialStatus: OrderStatus::Pending,
         );
@@ -247,9 +247,9 @@ class PaymentVerificationFlowTest extends TestCase
             senderName: 'Siti',
         );
 
-        $this->actingAs($owner1);
+        $this->actingAs($jasaOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($tokoMaju, isQuiet: true);
+        Filament::setTenant($cvMandiri, isQuiet: true);
 
         /** Assert OrderResource hides Midtrans action on manual_only tenant and exposes Salin Link Bayar action. */
         $ordersComponent = Livewire::test(ListOrders::class)
@@ -259,7 +259,7 @@ class PaymentVerificationFlowTest extends TestCase
             ->assertActionMounted(TestAction::make('copyPaymentLink')->table($order));
 
         $payLinkModalHtml = $ordersComponent->instance()->getMountedAction()->getModalContent()->render();
-        $this->assertStringContainsString('/pay/toko-maju/'.$order->order_number, $payLinkModalHtml);
+        $this->assertStringContainsString('/pay/cv-mandiri-jasa/'.$order->order_number, $payLinkModalHtml);
 
         /** Assert OrderPaymentsRelationManager approves the waiting_verification row cleanly. */
         Livewire::test(OrderPaymentsRelationManager::class, [

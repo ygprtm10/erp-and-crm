@@ -19,13 +19,10 @@ use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Models\SaasPaymentLog;
 use Modules\Platform\Models\SaasSubscription;
-use Modules\Platform\Models\SysTaxProgressiveBracket;
-use Modules\Platform\Models\SysTaxPtkp;
-use Modules\Platform\Models\SysTaxTerBracket;
 use Tests\TestCase;
 
 /**
- * Unit tests verifying Platform models, encrypted settings, manual payment methods, tax masters, and CompanyRegistered defaults.
+ * Unit tests verifying Platform models, encrypted settings, manual payment methods, and CompanyRegistered defaults.
  */
 class PlatformModelsAndEventsTest extends TestCase
 {
@@ -159,11 +156,11 @@ class PlatformModelsAndEventsTest extends TestCase
     }
 
     /**
-     * Ensure subscription, payment log, and global tax master models persist decimal and enum casts accurately.
+     * Ensure subscription and payment log models persist decimal and enum casts accurately.
      */
-    public function test_subscription_payment_log_and_global_tax_models_persist_correctly(): void
+    public function test_subscription_and_payment_log_models_persist_correctly(): void
     {
-        /** Arrange subscription, payment log, and PPh 21 tax master records. */
+        /** Arrange subscription and payment log records. */
         $company = Company::factory()->create();
 
         $subscription = SaasSubscription::query()->create([
@@ -183,35 +180,10 @@ class PlatformModelsAndEventsTest extends TestCase
             'payload' => ['transaction_status' => 'settlement'],
         ]);
 
-        $ptkp = SysTaxPtkp::query()->create([
-            'code' => 'TK/0',
-            'ter_category' => 'A',
-            'annual_amount' => '54000000.0000',
-            'effective_year' => 2026,
-        ]);
-
-        $ter = SysTaxTerBracket::query()->create([
-            'ter_category' => 'A',
-            'min_gross' => '0.0000',
-            'max_gross' => '5400000.0000',
-            'rate_percent' => '0.0000',
-            'effective_year' => 2026,
-        ]);
-
-        $progressive = SysTaxProgressiveBracket::query()->create([
-            'min_pkp' => '0.0000',
-            'max_pkp' => '60000000.0000',
-            'rate_percent' => '5.0000',
-            'effective_year' => 2026,
-        ]);
-
         /** Assert exact model types, casts, and relationships. */
         $this->assertSame(SubscriptionStatus::Paid, $subscription->status);
         $this->assertSame('199000.0000', $subscription->amount);
         $this->assertTrue($log->subscription->is($subscription));
         $this->assertSame(GatewayOwner::Platform, $log->gateway_owner);
-        $this->assertSame('54000000.0000', $ptkp->annual_amount);
-        $this->assertSame('5400000.0000', $ter->max_gross);
-        $this->assertSame('5.0000', $progressive->rate_percent);
     }
 }

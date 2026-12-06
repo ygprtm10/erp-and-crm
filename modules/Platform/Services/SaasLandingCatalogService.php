@@ -9,7 +9,7 @@ use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
 
 /**
- * Formats dynamic SaaS bundles, add-on modules, and 9 domain capabilities for the public landing page.
+ * Formats dynamic SaaS bundles, add-on modules, and core Kledo-aligned capabilities for the public landing page.
  */
 class SaasLandingCatalogService
 {
@@ -70,7 +70,7 @@ class SaasLandingCatalogService
                         'formatted_monthly_price' => $this->formatRupiah((string) $bundle->monthly_price),
                         'formatted_annual_price' => $this->formatRupiah((string) $bundle->annual_price),
                         'included_modules' => $includedModules,
-                        'is_featured' => $bundle->slug === 'paket-all-in-one',
+                        'is_featured' => $bundle->slug === 'elite',
                     ];
                 })
                 ->values()
@@ -105,7 +105,7 @@ class SaasLandingCatalogService
     }
 
     /**
-     * Return concise summaries of all 9 integrated ERP & CRM business domains.
+     * Return concise summaries of the 4 core accounting, billing, inventory, and POS capabilities.
      *
      * @return list<array{code: string, title: string, summary: string}>
      */
@@ -113,49 +113,24 @@ class SaasLandingCatalogService
     {
         return [
             [
-                'code' => '01 / PLATFORM',
-                'title' => 'Multi-Tenancy & BYOG Payments',
-                'summary' => 'Isolasi data per perusahaan, langganan modular fleksibel, serta pembayaran pelanggan langsung via Midtrans BYOG atau transfer manual & QRIS statis.',
+                'code' => '01 / PENAGIHAN & PEMBAYARAN',
+                'title' => 'Tagihan Penjualan & Portal Bayar Publik',
+                'summary' => 'Terbitkan tagihan barang maupun jasa desimal dengan tautan bayar /pay resmi, dukungan Midtrans BYOG mandiri, transfer bank, QRIS statis, dan notifikasi WhatsApp Fonnte.',
             ],
             [
-                'code' => '02 / CORE & CRM',
-                'title' => 'Master Produk, Cabang & Stok',
-                'summary' => 'Manajemen multi-cabang, varian produk, diskon, voucher, mutasi stok real-time, serta riwayat kontak pelanggan dan vendor.',
-            ],
-            [
-                'code' => '03 / TRANSAKSI',
-                'title' => 'POS Kasir & Unified Orders',
-                'summary' => 'Satu mesin transaksi untuk kasir POS, shift kasir, invoice B2B, verifikasi bukti transfer manual, dan pencatatan log audit terpadu.',
-            ],
-            [
-                'code' => '04 / AKUNTANSI',
+                'code' => '02 / AKUNTANSI & LAPORAN',
                 'title' => 'Pembukuan Double-Entry Otomatis',
-                'summary' => 'Jurnal otomatis dari penjualan, HPP, biaya operasional, dan payroll langsung ke kas/bank tenant dengan laporan Neraca serta Laba Rugi.',
+                'summary' => 'Daftar akun (COA), pencatatan biaya operasional, jurnal otomatis dari setiap pelunasan penjualan & HPP, serta laporan Laba Rugi, Neraca, dan Neraca Saldo siap ekspor.',
             ],
             [
-                'code' => '05 / HRIS & PAYROLL',
-                'title' => 'Karyawan, Absensi & PPh 21',
-                'summary' => 'Data pegawai, shift kerja, pengajuan cuti, perhitungan gaji, BPJS, serta opsi pajak PPh 21 TER dan Pasal 17.',
+                'code' => '03 / PRODUK & INVENTORI',
+                'title' => 'Stok Multi-Gudang & Katalog Produk',
+                'summary' => 'Kelola produk barang berstok maupun jasa non-stok, kategori, cabang & gudang, voucher promo, serta pemotongan stok otomatis saat transaksi lunas.',
             ],
             [
-                'code' => '06 / IOT ESP32',
-                'title' => 'Perangkat Absensi & Tap Kartu',
-                'summary' => 'Integrasi hardware ESP32 RFID/sidik jari dengan token autentikasi perangkat dan sinkronisasi log tap offline.',
-            ],
-            [
-                'code' => '07 / KPI',
-                'title' => 'Evaluasi Kinerja & Bonus Otomatis',
-                'summary' => 'Penarikan data otomatis dari omzet penjualan, kedisiplinan absensi, dan penyelesaian order untuk kalkulasi bonus payroll.',
-            ],
-            [
-                'code' => '08 / MEMBERSHIP',
-                'title' => 'Paket Gym & Deposit Laundry',
-                'summary' => 'Langganan berbasis durasi maupun kuota visit/kg, fitur freeze keanggotaan, dan validasi check-in QR member.',
-            ],
-            [
-                'code' => '09 / WEB & KDS',
-                'title' => 'Etalase Publik, QR Order & Laundry',
-                'summary' => 'Website katalog bisnis, pemesanan QR meja terhubung ke Layar Dapur (KDS), serta pelacakan status cucian publik.',
+                'code' => '04 / KASIR POS',
+                'title' => 'Kasir Layar Penuh & Shift Kasir',
+                'summary' => 'Panel kasir dedicated /pos layar penuh dengan manajemen buka/tutup shift kasir, pembayaran tunai maupun Direct-to-Channel Midtrans Snap, serta sinkronisasi status aktif.',
             ],
         ];
     }
@@ -168,4 +143,3 @@ class SaasLandingCatalogService
         return 'Rp '.number_format((float) $amount, 0, ',', '.');
     }
 }
-

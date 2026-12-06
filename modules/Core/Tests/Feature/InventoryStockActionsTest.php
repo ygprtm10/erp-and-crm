@@ -131,13 +131,13 @@ class InventoryStockActionsTest extends TestCase
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $otherTenant = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
         $mainStock = InventoryStock::query()->withoutGlobalScope('company')
             ->where('company_id', $tokoMaju->getKey())
             ->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')
-            ->where('company_id', $gymSehat->getKey())
+        $otherBranch = Branch::query()->withoutGlobalScope('company')
+            ->where('company_id', $otherTenant->getKey())
             ->firstOrFail();
 
         $this->actingAs($owner1);
@@ -154,15 +154,15 @@ class InventoryStockActionsTest extends TestCase
 
         $this->assertSame('50.00', $mainStock->refresh()->quantity);
 
-        /** Attempt 2: Transfer targeting Gym Sehat branch ID fails validation/ownership without mutating stock. */
+        /** Attempt 2: Transfer targeting Rusunawa Sejahtera branch ID fails validation/ownership without mutating stock. */
         Livewire::test(ListInventoryStocks::class)
             ->callAction(TestAction::make('transferStock')->table($mainStock), data: [
-                'destination_branch_id' => $gymBranch->getKey(),
+                'destination_branch_id' => $otherBranch->getKey(),
                 'quantity' => '10.00',
             ])
             ->assertHasFormErrors(['destination_branch_id']);
 
         $this->assertSame('50.00', $mainStock->refresh()->quantity);
-        $this->assertSame(5, StockMovement::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(7, StockMovement::query()->withoutGlobalScope('company')->count());
     }
 }

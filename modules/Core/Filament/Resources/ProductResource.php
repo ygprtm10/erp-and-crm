@@ -51,14 +51,19 @@ class ProductResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingBag;
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The navigation label displayed in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Master Data';
+    protected static ?string $navigationLabel = 'Produk & Jasa';
 
     /**
-     * Sort order inside the Master Data navigation group.
+     * The navigation group in the tenant sidebar.
      */
-    protected static ?int $navigationSort = 3;
+    protected static string|UnitEnum|null $navigationGroup = 'Produk & Inventori';
+
+    /**
+     * Sort order inside the Produk & Inventori navigation group.
+     */
+    protected static ?int $navigationSort = 1;
 
     /**
      * Define the create/edit form schema for Product records.

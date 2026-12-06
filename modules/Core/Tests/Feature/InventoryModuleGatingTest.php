@@ -37,7 +37,6 @@ use Modules\Transaction\Filament\Pages\PosCashierPage;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
-use Modules\Transaction\Services\PosShiftService;
 use Tests\TestCase;
 
 /**
@@ -59,19 +58,17 @@ class InventoryModuleGatingTest extends TestCase
     }
 
     /**
-     * Ensure goods-based demo tenants with active inventory module access Inventory Stocks (200) and see the Inventori sidebar group.
+     * Ensure all 3 Kledo demo tenants with active inventory module access Stok & Inventori (200) inside Produk & Inventori.
      */
     public function test_inventory_active_demo_tenants_access_inventory_stocks_and_see_sidebar_menu(): void
     {
-        /** Arrange seeded demo tenants. */
+        /** Arrange seeded demo tenants (all 3 have inventory active). */
         $this->seed(DatabaseSeeder::class);
 
         $allowedTenants = [
+            ['email' => 'rusunawa@test.com', 'slug' => 'rusunawa-sejahtera'],
             ['email' => 'owner@test.com', 'slug' => 'toko-maju'],
-            ['email' => 'jasa@test.com', 'slug' => 'prima-service'],
-            ['email' => 'cafe@test.com', 'slug' => 'kopi-nusantara'],
-            ['email' => 'salon@test.com', 'slug' => 'gaya-studio'],
-            ['email' => 'enterprise@test.com', 'slug' => 'nusantara-group'],
+            ['email' => 'jasa@test.com', 'slug' => 'cv-mandiri-jasa'],
         ];
 
         foreach ($allowedTenants as $tenantInfo) {
@@ -84,8 +81,8 @@ class InventoryModuleGatingTest extends TestCase
 
             $navigation = $this->extractNavigationMap(Filament::getNavigation());
 
-            $this->assertArrayHasKey('Inventori', $navigation, "Missing Inventori group for {$company->slug}");
-            $this->assertSame(['Inventory Stocks'], array_keys($navigation['Inventori']));
+            $this->assertArrayHasKey('Produk & Inventori', $navigation, "Missing Produk & Inventori group for {$company->slug}");
+            $this->assertArrayHasKey('Stok & Inventori', $navigation['Produk & Inventori']);
             $this->assertTrue(InventoryStockResource::canAccess());
 
             $this->get('/app/'.$company->slug.'/inventory-stocks')->assertOk();
@@ -96,44 +93,28 @@ class InventoryModuleGatingTest extends TestCase
     }
 
     /**
-     * Ensure non-inventory demo tenants and zero-module tenants hide Inventori from sidebar and receive 403 Forbidden on /inventory-stocks.
+     * Ensure Starter / zero-module tenants hide Stok & Inventori from sidebar and receive 403 Forbidden on /inventory-stocks.
      */
-    public function test_non_inventory_and_unsubscribed_tenants_hide_inventori_group_and_receive_403(): void
+    public function test_non_inventory_and_unsubscribed_tenants_hide_stock_menu_and_receive_403(): void
     {
-        /** Arrange seeded non-inventory demo tenants plus a fresh company with zero active modules. */
+        /** Arrange a fresh Starter company with zero add-on modules. */
         $this->seed(DatabaseSeeder::class);
 
-        $bareOwner = User::factory()->create(['is_super_admin' => false]);
-        $bareCompany = Company::factory()->create(['slug' => 'tenant-tanpa-modul']);
-        $bareCompany->users()->attach($bareOwner->getKey(), ['is_owner' => true]);
+        $starterOwner = User::factory()->create(['is_super_admin' => false]);
+        $starterCompany = Company::factory()->create(['slug' => 'tenant-starter']);
+        $starterCompany->users()->attach($starterOwner->getKey(), ['is_owner' => true]);
 
-        $blockedTenants = [
-            ['email' => 'kost@test.com', 'slug' => 'kost-harmoni'],
-            ['email' => 'bimbel@test.com', 'slug' => 'bimbel-cerdas'],
-            ['email' => 'owner2@test.com', 'slug' => 'gym-sehat'],
-            ['email' => 'laundry@test.com', 'slug' => 'kilat-laundry'],
-            ['email' => 'office@test.com', 'slug' => 'sinergi-karya'],
-            ['email' => $bareOwner->email, 'slug' => $bareCompany->slug],
-        ];
+        $this->actingAs($starterOwner)
+            ->get('/app/'.$starterCompany->slug)
+            ->assertOk();
 
-        foreach ($blockedTenants as $tenantInfo) {
-            $user = User::query()->where('email', $tenantInfo['email'])->firstOrFail();
-            $company = Company::query()->where('slug', $tenantInfo['slug'])->firstOrFail();
+        $navigation = $this->extractNavigationMap(Filament::getNavigation());
 
-            $this->actingAs($user)
-                ->get('/app/'.$company->slug)
-                ->assertOk();
+        $this->assertArrayHasKey('Produk & Inventori', $navigation);
+        $this->assertArrayNotHasKey('Stok & Inventori', $navigation['Produk & Inventori']);
+        $this->assertFalse(InventoryStockResource::canAccess());
 
-            $navigation = $this->extractNavigationMap(Filament::getNavigation());
-
-            $this->assertArrayNotHasKey('Inventori', $navigation, "Unexpected Inventori group for {$company->slug}");
-            $this->assertFalse(InventoryStockResource::canAccess());
-
-            $this->get('/app/'.$company->slug.'/inventory-stocks')->assertForbidden();
-
-            $this->flushSession();
-            Filament::setTenant(null, isQuiet: true);
-        }
+        $this->get('/app/'.$starterCompany->slug.'/inventory-stocks')->assertForbidden();
     }
 
     /**
@@ -141,29 +122,30 @@ class InventoryModuleGatingTest extends TestCase
      */
     public function test_dynamic_inventory_module_activation_and_revocation_toggles_access_immediately(): void
     {
-        /** Arrange seeded Kost Harmoni (initially without inventory). */
+        /** Arrange a Starter company without inventory module. */
         $this->seed(DatabaseSeeder::class);
 
-        $kostOwner = User::query()->where('email', 'kost@test.com')->firstOrFail();
-        $kostHarmoni = Company::query()->where('slug', 'kost-harmoni')->firstOrFail();
+        $starterOwner = User::factory()->create(['is_super_admin' => false]);
+        $starterCompany = Company::factory()->create(['slug' => 'starter-dynamic']);
+        $starterCompany->users()->attach($starterOwner->getKey(), ['is_owner' => true]);
         $managementService = app(CompanyModuleManagementService::class);
 
-        /** Assert Kost Harmoni initially gets 403 and sees inventory as an available add-on on ActiveModulesPage. */
-        $this->actingAs($kostOwner)
-            ->get('/app/'.$kostHarmoni->slug.'/inventory-stocks')
+        /** Assert Starter tenant initially gets 403 and sees inventory as an available add-on on ActiveModulesPage. */
+        $this->actingAs($starterOwner)
+            ->get('/app/'.$starterCompany->slug.'/inventory-stocks')
             ->assertForbidden();
 
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($kostHarmoni, isQuiet: true);
+        Filament::setTenant($starterCompany, isQuiet: true);
 
         $addons = collect(Livewire::test(ActiveModulesPage::class)->get('availableAddOns'));
         $this->assertTrue($addons->contains(static fn (array $addon): bool => $addon['slug'] === 'inventory'));
 
-        /** Act 1: Super Admin activates inventory module for Kost Harmoni via CompanyModuleManagementService. */
+        /** Act 1: Super Admin activates inventory module via CompanyModuleManagementService. */
         $inventoryModule = SaasModule::query()->where('slug', 'inventory')->firstOrFail();
 
         $managementService->updateSingleModuleAccess(
-            company: $kostHarmoni,
+            company: $starterCompany,
             module: $inventoryModule,
             isActive: true,
             expiresAt: now()->addMonth(),
@@ -171,38 +153,36 @@ class InventoryModuleGatingTest extends TestCase
         $this->app->forgetInstance(NavigationManager::class);
         Filament::setTenant(null, isQuiet: true);
 
-        $this->actingAs($kostOwner)
-            ->get('/app/'.$kostHarmoni->slug.'/inventory-stocks')
-            ->assertOk()
-            ->assertSee('Inventory Stocks');
+        $this->actingAs($starterOwner)
+            ->get('/app/'.$starterCompany->slug.'/inventory-stocks')
+            ->assertOk();
 
         $navigationAfterGrant = $this->extractNavigationMap(Filament::getNavigation());
-        $this->assertSame(['Inventory Stocks'], array_keys($navigationAfterGrant['Inventori'] ?? []));
+        $this->assertArrayHasKey('Stok & Inventori', $navigationAfterGrant['Produk & Inventori'] ?? []);
 
-        /** Act 2: Super Admin revokes inventory module -> immediate 403 Forbidden and Inventori hidden. */
+        /** Act 2: Super Admin revokes inventory module -> immediate 403 Forbidden and Stok & Inventori hidden. */
         $managementService->updateSingleModuleAccess(
-            company: $kostHarmoni,
+            company: $starterCompany,
             module: $inventoryModule,
             isActive: false,
         );
-        $this->assertFalse($kostHarmoni->hasActiveModule('inventory'));
+        $this->assertFalse($starterCompany->hasActiveModule('inventory'));
         $this->app->forgetInstance(NavigationManager::class);
         Filament::setTenant(null, isQuiet: true);
 
-        $this->actingAs($kostOwner)
-            ->get('/app/'.$kostHarmoni->slug.'/inventory-stocks')
+        $this->actingAs($starterOwner)
+            ->get('/app/'.$starterCompany->slug.'/inventory-stocks')
             ->assertForbidden();
 
         $this->app->forgetInstance(NavigationManager::class);
         Filament::setTenant(null, isQuiet: true);
 
-        $this->actingAs($kostOwner)
-            ->get('/app/'.$kostHarmoni->slug)
-            ->assertOk()
-            ->assertDontSee('Inventory Stocks');
+        $this->actingAs($starterOwner)
+            ->get('/app/'.$starterCompany->slug)
+            ->assertOk();
 
         $navigationAfterRevoke = $this->extractNavigationMap(Filament::getNavigation());
-        $this->assertArrayNotHasKey('Inventori', $navigationAfterRevoke);
+        $this->assertArrayNotHasKey('Stok & Inventori', $navigationAfterRevoke['Produk & Inventori'] ?? []);
     }
 
     /**
@@ -210,16 +190,23 @@ class InventoryModuleGatingTest extends TestCase
      */
     public function test_product_resource_hides_track_stock_when_inventory_module_is_inactive(): void
     {
-        /** Arrange seeded Toko Maju (inventory active) and Kost Harmoni (inventory inactive). */
+        /** Arrange seeded Toko Maju (inventory active) and CV Mandiri Jasa after revoking inventory. */
         $this->seed(DatabaseSeeder::class);
 
         $tokoOwner = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
         $tokoProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
 
-        $kostOwner = User::query()->where('email', 'kost@test.com')->firstOrFail();
-        $kostHarmoni = Company::query()->where('slug', 'kost-harmoni')->firstOrFail();
-        $kostProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $kostHarmoni->getKey())->firstOrFail();
+        $jasaOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
+        $inventoryModule = SaasModule::query()->where('slug', 'inventory')->firstOrFail();
+
+        app(CompanyModuleManagementService::class)->updateSingleModuleAccess(
+            company: $cvMandiri,
+            module: $inventoryModule,
+            isActive: false,
+        );
+        $jasaProduct = Product::query()->withoutGlobalScope('company')->where('company_id', $cvMandiri->getKey())->firstOrFail();
 
         /** Assert Toko Maju sees track_stock in form and table. */
         $this->actingAs($tokoOwner);
@@ -234,11 +221,11 @@ class InventoryModuleGatingTest extends TestCase
 
         $this->flushSession();
 
-        /** Assert Kost Harmoni hides track_stock in form and table while still creating products cleanly. */
-        $this->actingAs($kostOwner);
-        Filament::setTenant($kostHarmoni, isQuiet: true);
+        /** Assert CV Mandiri Jasa (without inventory) hides track_stock in form and table while still creating products cleanly. */
+        $this->actingAs($jasaOwner);
+        Filament::setTenant($cvMandiri, isQuiet: true);
 
-        Livewire::test(EditProduct::class, ['record' => $kostProduct->getKey()])
+        Livewire::test(EditProduct::class, ['record' => $jasaProduct->getKey()])
             ->assertFormFieldIsHidden('track_stock');
 
         Livewire::test(ListProducts::class)
@@ -246,18 +233,18 @@ class InventoryModuleGatingTest extends TestCase
 
         Livewire::test(CreateProduct::class)
             ->fillForm([
-                'name' => 'Sewa Parkir Motor Bulanan',
-                'slug' => 'sewa-parkir-motor',
+                'name' => 'Audit Sistem Bulanan',
+                'slug' => 'audit-sistem-bulanan',
                 'type' => ProductType::Service->value,
-                'show_on_web' => true,
+                'show_on_web' => false,
             ])
             ->call('create')
             ->assertHasNoFormErrors();
 
         $this->assertTrue(
             Product::query()
-                ->where('company_id', $kostHarmoni->getKey())
-                ->where('slug', 'sewa-parkir-motor')
+                ->where('company_id', $cvMandiri->getKey())
+                ->where('slug', 'audit-sistem-bulanan')
                 ->exists(),
         );
     }
@@ -267,47 +254,56 @@ class InventoryModuleGatingTest extends TestCase
      */
     public function test_pos_tenant_without_inventory_gracefully_checks_out_zero_stock_product_without_stock_badge(): void
     {
-        /** Arrange Kilat Laundry (pos + accounting active, inventory INACTIVE) with an open shift and a zero-stock track_stock=true product. */
+        /** Arrange Rusunawa Sejahtera with inventory revoked (pos + accounting active, inventory INACTIVE). */
         $this->seed(DatabaseSeeder::class);
 
-        $laundryOwner = User::query()->where('email', 'laundry@test.com')->firstOrFail();
-        $kilatLaundry = Company::query()->where('slug', 'kilat-laundry')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $inventoryModule = SaasModule::query()->where('slug', 'inventory')->firstOrFail();
 
-        $this->assertTrue($kilatLaundry->hasActiveModule('pos'));
-        $this->assertFalse($kilatLaundry->hasActiveModule('inventory'));
+        app(CompanyModuleManagementService::class)->updateSingleModuleAccess(
+            company: $rusunawa,
+            module: $inventoryModule,
+            isActive: false,
+        );
 
-        app(PosShiftService::class)->openShift($kilatLaundry, $branch, $laundryOwner, '100000.0000');
+        $this->assertTrue($rusunawa->hasActiveModule('pos'));
+        $this->assertFalse($rusunawa->hasActiveModule('inventory'));
+
+        $existingMovementsCount = StockMovement::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $rusunawa->getKey())
+            ->count();
 
         $detergentProduct = Product::query()->withoutGlobalScope('company')->create([
-            'company_id' => $kilatLaundry->getKey(),
-            'name' => 'Parfum Laundry Botol',
-            'slug' => 'parfum-laundry-botol',
+            'company_id' => $rusunawa->getKey(),
+            'name' => 'Deterjen Sachet Warung',
+            'slug' => 'deterjen-sachet-warung',
             'type' => ProductType::Goods,
             'track_stock' => true,
             'show_on_web' => false,
         ]);
 
         $detergentVariant = ProductVariant::query()->withoutGlobalScope('company')->create([
-            'company_id' => $kilatLaundry->getKey(),
+            'company_id' => $rusunawa->getKey(),
             'product_id' => $detergentProduct->getKey(),
-            'name' => 'Botol 100ml',
-            'sku' => 'LND-PARFUM-100',
+            'name' => 'Sachet 100ml',
+            'sku' => 'RSN-DET-100',
             'unit' => ProductUnit::Pcs,
             'cost_price' => '10000.0000',
             'selling_price' => '25000.0000',
             'is_active' => true,
         ]);
 
-        $this->actingAs($laundryOwner);
+        $this->actingAs($rusunawaOwner);
         Filament::setCurrentPanel(Filament::getPanel('pos'));
-        Filament::setTenant($kilatLaundry, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         /** Act 1: Mount PosCashierPage and verify stock badge is hidden and zero-stock item is NOT disabled. */
         $component = Livewire::test(PosCashierPage::class)
             ->assertOk()
             ->assertSet('has_inventory_module', false)
-            ->assertSee('Parfum Laundry Botol')
+            ->assertSee('Deterjen Sachet Warung')
             ->assertDontSee('0 pcs')
             ->assertDontSee('Jasa / Non-Stok');
 
@@ -332,30 +328,30 @@ class InventoryModuleGatingTest extends TestCase
 
         $paidOrder = Order::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $kilatLaundry->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->latest('id')
             ->firstOrFail();
 
         $this->assertSame(PaymentStatus::Paid, $paidOrder->payment_status);
         $this->assertSame('50000.0000', $paidOrder->grand_total);
 
-        /** Assert zero stock movements created and Revenue journal omits COGS (5101) / Inventory (1201). */
+        /** Assert zero new stock movements created and Revenue journal omits COGS (5101) / Inventory (1201). */
         $this->assertSame(
-            0,
-            StockMovement::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->count(),
+            $existingMovementsCount,
+            StockMovement::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count(),
         );
 
         $journal = Journal::query()
             ->withoutGlobalScope('company')
             ->with('items')
-            ->where('company_id', $kilatLaundry->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->where('reference_type', Order::class)
             ->where('reference_id', $paidOrder->getKey())
             ->firstOrFail();
 
         $accountsByCode = Account::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $kilatLaundry->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->get()
             ->keyBy('code');
 
@@ -491,4 +487,3 @@ class InventoryModuleGatingTest extends TestCase
         return $map;
     }
 }
-

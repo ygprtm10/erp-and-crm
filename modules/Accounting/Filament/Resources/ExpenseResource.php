@@ -58,17 +58,17 @@ class ExpenseResource extends Resource
     /**
      * The navigation label displayed in the tenant sidebar.
      */
-    protected static ?string $navigationLabel = 'Expenses';
+    protected static ?string $navigationLabel = 'Biaya & Pengeluaran';
 
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Akuntansi';
+    protected static string|UnitEnum|null $navigationGroup = 'Biaya';
 
     /**
-     * Sort order inside the Akuntansi navigation group.
+     * Sort order inside the Biaya navigation group.
      */
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 1;
 
     /**
      * Return the required module slug controlling access to this resource.

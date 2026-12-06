@@ -37,7 +37,6 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\CreateCompany;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\EditCompany;
@@ -110,11 +109,6 @@ class CompanyResource extends Resource
                             ->nullable()
                             ->unique(ignoreRecord: true)
                             ->maxLength(255),
-                        Select::make('business_type')
-                            ->label('Bidang Usaha')
-                            ->required()
-                            ->default(BusinessType::Hybrid->value)
-                            ->options(BusinessType::options()),
                         Toggle::make('is_active')
                             ->default(true)
                             ->required(),
@@ -137,11 +131,6 @@ class CompanyResource extends Resource
                         TextEntry::make('slug')
                             ->badge()
                             ->copyable(),
-                        TextEntry::make('business_type')
-                            ->label('Bidang Usaha')
-                            ->badge()
-                            ->formatStateUsing(static fn (BusinessType|string|null $state): string => self::resolveBusinessType($state)->label())
-                            ->color(static fn (BusinessType|string|null $state): string => self::resolveBusinessType($state)->color()),
                         TextEntry::make('custom_domain')
                             ->label('Custom Domain')
                             ->placeholder('-'),
@@ -174,12 +163,6 @@ class CompanyResource extends Resource
                 TextColumn::make('slug')
                     ->searchable()
                     ->copyable(),
-                TextColumn::make('business_type')
-                    ->label('Bidang Usaha')
-                    ->badge()
-                    ->formatStateUsing(static fn (BusinessType|string|null $state): string => self::resolveBusinessType($state)->label())
-                    ->color(static fn (BusinessType|string|null $state): string => self::resolveBusinessType($state)->color())
-                    ->sortable(),
                 TextColumn::make('active_modules')
                     ->label('Modul Aktif')
                     ->badge()
@@ -196,9 +179,6 @@ class CompanyResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                SelectFilter::make('business_type')
-                    ->label('Bidang Usaha')
-                    ->options(BusinessType::options()),
                 TernaryFilter::make('is_active')
                     ->label('Active Status'),
                 SelectFilter::make('active_module')
@@ -460,18 +440,6 @@ class CompanyResource extends Resource
             'view' => ViewCompany::route('/{record}'),
             'edit' => EditCompany::route('/{record}/edit'),
         ];
-    }
-
-    /**
-     * Safely resolve any backed string or BusinessType instance with Hybrid fallback.
-     */
-    private static function resolveBusinessType(BusinessType|string|null $state): BusinessType
-    {
-        if ($state instanceof BusinessType) {
-            return $state;
-        }
-
-        return BusinessType::tryFrom((string) $state) ?? BusinessType::Hybrid;
     }
 
     /**

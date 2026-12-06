@@ -7,7 +7,6 @@ namespace Modules\Platform\Database\Factories;
 use App\Models\Company;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
-use Modules\Platform\Enums\BusinessType;
 
 /**
  * Factory for generating Company tenant records in tests and seeders.
@@ -36,7 +35,6 @@ class CompanyFactory extends Factory
             'name' => $name,
             'slug' => Str::slug($name).'-'.fake()->unique()->numberBetween(1000, 9999),
             'custom_domain' => null,
-            'business_type' => BusinessType::Hybrid->value,
             'is_active' => true,
         ];
     }

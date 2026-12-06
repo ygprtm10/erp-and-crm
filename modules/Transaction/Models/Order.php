@@ -11,22 +11,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
-use Modules\Hris\Models\Employee;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentStatus;
 
 /**
- * Unified transaction order header across POS, QR Order, Web, Invoice, Membership, and Laundry.
+ * Unified sales invoice and POS transaction order header.
  *
  * @property int $id
  * @property int $company_id
  * @property int $branch_id
  * @property int|null $contact_id
  * @property int|null $pos_shift_id
- * @property int|null $pos_table_id
- * @property int|null $salesperson_employee_id
- * @property int|null $renewal_for_membership_id
  * @property string $order_number
  * @property OrderChannel $channel
  * @property OrderStatus $order_status
@@ -36,9 +32,6 @@ use Modules\Transaction\Enums\PaymentStatus;
  * @property string $tax_total
  * @property string $grand_total
  * @property Carbon|null $due_date
- * @property Carbon|null $estimated_ready_at
- * @property string|null $rack_location
- * @property Carbon|null $picked_up_at
  * @property string|null $notes
  */
 class Order extends Model
@@ -62,9 +55,6 @@ class Order extends Model
         'branch_id',
         'contact_id',
         'pos_shift_id',
-        'pos_table_id',
-        'salesperson_employee_id',
-        'renewal_for_membership_id',
         'order_number',
         'channel',
         'order_status',
@@ -74,9 +64,6 @@ class Order extends Model
         'tax_total',
         'grand_total',
         'due_date',
-        'estimated_ready_at',
-        'rack_location',
-        'picked_up_at',
         'notes',
     ];
 
@@ -88,7 +75,6 @@ class Order extends Model
     protected function casts(): array
     {
         return [
-            'renewal_for_membership_id' => 'integer',
             'channel' => OrderChannel::class,
             'order_status' => OrderStatus::class,
             'payment_status' => PaymentStatus::class,
@@ -97,8 +83,6 @@ class Order extends Model
             'tax_total' => 'decimal:4',
             'grand_total' => 'decimal:4',
             'due_date' => 'date',
-            'estimated_ready_at' => 'datetime',
-            'picked_up_at' => 'datetime',
         ];
     }
 
@@ -127,35 +111,11 @@ class Order extends Model
     }
 
     /**
-     * Define the optional POS table associated with this order.
-     */
-    public function posTable(): BelongsTo
-    {
-        return $this->belongsTo(PosTable::class, 'pos_table_id');
-    }
-
-    /**
-     * Define the optional salesperson employee credited for this order.
-     */
-    public function salespersonEmployee(): BelongsTo
-    {
-        return $this->belongsTo(Employee::class, 'salesperson_employee_id');
-    }
-
-    /**
      * Define the line items belonging to this order.
      */
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class, 'order_id');
-    }
-
-    /**
-     * Define operational workflow stages recorded for this order.
-     */
-    public function stages(): HasMany
-    {
-        return $this->hasMany(OrderStage::class, 'order_id');
     }
 
     /**

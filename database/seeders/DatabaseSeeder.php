@@ -7,20 +7,14 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Modules\Accounting\Database\Seeders\AccountingDemoSeeder;
 use Modules\Core\Database\Seeders\CoreDemoSeeder;
-use Modules\Hris\Database\Seeders\HrisDemoSeeder;
-use Modules\Hris\Database\Seeders\TaxMasterSeeder;
-use Modules\Iot\Database\Seeders\IotDemoSeeder;
-use Modules\Kpi\Database\Seeders\KpiDemoSeeder;
-use Modules\Membership\Database\Seeders\MembershipDemoSeeder;
 use Modules\Platform\Database\Seeders\SaasBundleSeeder;
 use Modules\Platform\Database\Seeders\SaasModuleSeeder;
 use Modules\Platform\Database\Seeders\SuperAdminSeeder;
 use Modules\Platform\Database\Seeders\TenantDemoSeeder;
 use Modules\Transaction\Database\Seeders\TransactionDemoSeeder;
-use Modules\Web\Database\Seeders\WebDemoSeeder;
 
 /**
- * Root database seeder orchestrating global Platform catalogs and local demo tenants.
+ * Root database seeder orchestrating global Platform catalogs and local Kledo-aligned demo tenants.
  */
 class DatabaseSeeder extends Seeder
 {
@@ -29,12 +23,11 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        /** Always seed core Super Admin, SaaS catalogs, and global tax master tables across all environments. */
+        /** Always seed core Super Admin and SaaS module/bundle catalogs across all environments. */
         $this->call([
             SuperAdminSeeder::class,
             SaasModuleSeeder::class,
             SaasBundleSeeder::class,
-            TaxMasterSeeder::class,
         ]);
 
         /** Seed demo multi-tenant accounts and sample module data strictly in local/testing environments. */
@@ -43,12 +36,7 @@ class DatabaseSeeder extends Seeder
                 TenantDemoSeeder::class,
                 CoreDemoSeeder::class,
                 AccountingDemoSeeder::class,
-                HrisDemoSeeder::class,
                 TransactionDemoSeeder::class,
-                IotDemoSeeder::class,
-                KpiDemoSeeder::class,
-                MembershipDemoSeeder::class,
-                WebDemoSeeder::class,
             ]);
         }
 

@@ -13,5 +13,4 @@ enum PaymentMethod: string
     case Qris = 'qris';
     case Va = 'va';
     case Transfer = 'transfer';
-    case Quota = 'quota';
 }

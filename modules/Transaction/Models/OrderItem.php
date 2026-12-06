@@ -8,7 +8,6 @@ use App\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Modules\Core\Models\ProductVariant;
-use Modules\Transaction\Enums\KitchenStatus;
 
 /**
  * Represents a single order line item with immutable pricing, unit, and cost snapshots.
@@ -24,7 +23,6 @@ use Modules\Transaction\Enums\KitchenStatus;
  * @property string $cost_price_snapshot
  * @property string $discount_amount
  * @property string $subtotal
- * @property KitchenStatus|null $kitchen_status
  * @property string|null $notes
  */
 class OrderItem extends Model
@@ -54,7 +52,6 @@ class OrderItem extends Model
         'cost_price_snapshot',
         'discount_amount',
         'subtotal',
-        'kitchen_status',
         'notes',
     ];
 
@@ -71,7 +68,6 @@ class OrderItem extends Model
             'cost_price_snapshot' => 'decimal:4',
             'discount_amount' => 'decimal:4',
             'subtotal' => 'decimal:4',
-            'kitchen_status' => KitchenStatus::class,
         ];
     }
 

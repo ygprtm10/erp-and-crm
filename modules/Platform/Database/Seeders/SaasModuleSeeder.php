@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Modules\Platform\Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\SaasModule;
 
 /**
- * Seeds the global SaaS module catalog idempotently with pricing and module dependencies.
+ * Seeds the 3 Kledo-aligned SaaS add-on modules idempotently and removes obsolete vertical modules.
  */
 class SaasModuleSeeder extends Seeder
 {
@@ -20,67 +21,29 @@ class SaasModuleSeeder extends Seeder
         $modules = [
             [
                 'slug' => 'accounting',
-                'name' => 'Accounting & Double-Entry',
+                'name' => 'Akuntansi & Laporan Keuangan',
                 'monthly_price' => '149000.0000',
                 'required_modules' => null,
             ],
             [
                 'slug' => 'inventory',
-                'name' => 'Inventori & Stok',
+                'name' => 'Inventori & Stok Gudang',
                 'monthly_price' => '79000.0000',
                 'required_modules' => null,
             ],
             [
                 'slug' => 'pos',
-                'name' => 'Point of Sale (POS)',
+                'name' => 'Kasir POS',
                 'monthly_price' => '99000.0000',
-                'required_modules' => null,
-            ],
-            [
-                'slug' => 'qr_order',
-                'name' => 'QR Self-Order & KDS',
-                'monthly_price' => '59000.0000',
-                'required_modules' => ['pos'],
-            ],
-            [
-                'slug' => 'hris',
-                'name' => 'HRIS & Payroll',
-                'monthly_price' => '129000.0000',
-                'required_modules' => null,
-            ],
-            [
-                'slug' => 'kpi',
-                'name' => 'KPI Performance Tracking',
-                'monthly_price' => '79000.0000',
-                'required_modules' => ['hris'],
-            ],
-            [
-                'slug' => 'iot',
-                'name' => 'IoT Hardware Integration (ESP32)',
-                'monthly_price' => '99000.0000',
-                'required_modules' => null,
-            ],
-            [
-                'slug' => 'membership',
-                'name' => 'Membership & Quota',
-                'monthly_price' => '99000.0000',
-                'required_modules' => null,
-            ],
-            [
-                'slug' => 'laundry',
-                'name' => 'Laundry Stages & Tracking',
-                'monthly_price' => '99000.0000',
-                'required_modules' => null,
-            ],
-            [
-                'slug' => 'web',
-                'name' => 'Company Web & Public Catalog',
-                'monthly_price' => '49000.0000',
                 'required_modules' => null,
             ],
         ];
 
+        $activeSlugs = [];
+
         foreach ($modules as $module) {
+            $activeSlugs[] = $module['slug'];
+
             SaasModule::query()->updateOrCreate(
                 ['slug' => $module['slug']],
                 [
@@ -89,6 +52,22 @@ class SaasModuleSeeder extends Seeder
                     'required_modules' => $module['required_modules'],
                 ],
             );
+        }
+
+        /** Remove obsolete non-Kledo modules that are no longer referenced by any company entitlement. */
+        $legacyModules = SaasModule::query()
+            ->whereNotIn('slug', $activeSlugs)
+            ->get();
+
+        foreach ($legacyModules as $legacyModule) {
+            $isReferenced = CompanyModule::query()
+                ->withoutGlobalScope('company')
+                ->where('module_id', $legacyModule->getKey())
+                ->exists();
+
+            if (! $isReferenced) {
+                $legacyModule->delete();
+            }
         }
     }
 }

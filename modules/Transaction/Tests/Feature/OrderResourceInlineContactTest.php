@@ -36,36 +36,36 @@ class OrderResourceInlineContactTest extends TestCase
     }
 
     /**
-     * Ensure CreateOrder inline contact creation binds the new contact strictly to Kost Harmoni and selects it immediately.
+     * Ensure CreateOrder inline contact creation binds the new contact strictly to Rusunawa Sejahtera and selects it immediately.
      */
-    public function test_create_order_inline_contact_creation_binds_to_kost_harmoni_without_cross_tenant_leakage(): void
+    public function test_create_order_inline_contact_creation_binds_to_rusunawa_without_cross_tenant_leakage(): void
     {
         $this->seed(DatabaseSeeder::class);
 
-        $kostOwner = User::query()->where('email', 'kost@test.com')->firstOrFail();
-        $kostHarmoni = Company::query()->where('slug', 'kost-harmoni')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
 
         $branch = Branch::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $kostHarmoni->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->firstOrFail();
 
         $variant = ProductVariant::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $kostHarmoni->getKey())
-            ->where('sku', 'KST-KAMAR-AC')
+            ->where('company_id', $rusunawa->getKey())
+            ->where('sku', 'KMR-TIPE-A')
             ->firstOrFail();
 
-        $this->actingAs($kostOwner);
+        $this->actingAs($rusunawaOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($kostHarmoni, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         $livewire = Livewire::test(CreateOrder::class)
             ->callFormComponentAction('contact_id', 'createOption', data: [
                 'name' => 'Dimas Penghuni Baru',
                 'phone' => '081398765432',
-                'email' => 'dimas.kost@example.com',
+                'email' => 'dimas.rusun@example.com',
                 'notes' => 'Kamar B-202',
             ])
             ->assertHasNoFormErrors();
@@ -75,7 +75,7 @@ class OrderResourceInlineContactTest extends TestCase
             ->where('name', 'Dimas Penghuni Baru')
             ->firstOrFail();
 
-        $this->assertSame((int) $kostHarmoni->getKey(), (int) $createdContact->company_id);
+        $this->assertSame((int) $rusunawa->getKey(), (int) $createdContact->company_id);
         $this->assertNotSame((int) $tokoMaju->getKey(), (int) $createdContact->company_id);
         $this->assertSame('081398765432', $createdContact->phone);
         $this->assertSame('Kamar B-202', $createdContact->address);
@@ -101,10 +101,10 @@ class OrderResourceInlineContactTest extends TestCase
 
         $createdOrder = Order::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $kostHarmoni->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->where('contact_id', $createdContact->getKey())
             ->firstOrFail();
 
-        $this->assertSame('1500000.0000', (string) $createdOrder->grand_total);
+        $this->assertSame('750000.0000', (string) $createdOrder->grand_total);
     }
 }

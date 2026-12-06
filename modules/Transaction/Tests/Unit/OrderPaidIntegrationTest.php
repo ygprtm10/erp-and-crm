@@ -189,7 +189,7 @@ class OrderPaidIntegrationTest extends TestCase
         $order = app(OrderCreationService::class)->createOrder(
             company: $tokoMaju,
             branch: $branch,
-            channel: OrderChannel::Web,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '2.00']],
         );
 
@@ -261,9 +261,9 @@ class OrderPaidIntegrationTest extends TestCase
         $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
         $product = Product::query()->withoutGlobalScope('company')->create([
             'company_id' => $company->getKey(),
-            'name' => 'Paket Member Tanpa Akuntansi',
+            'name' => 'Paket Jasa Tanpa Akuntansi',
             'slug' => 'paket-no-acc',
-            'type' => ProductType::Membership,
+            'type' => ProductType::Service,
             'track_stock' => false,
             'show_on_web' => false,
         ]);
@@ -283,7 +283,7 @@ class OrderPaidIntegrationTest extends TestCase
         $order = app(OrderCreationService::class)->createOrder(
             company: $company,
             branch: $branch,
-            channel: OrderChannel::Membership,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
         );
 

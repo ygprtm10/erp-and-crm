@@ -60,7 +60,7 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
      */
     public function test_never_uses_platform_server_key_for_tenant_orders_and_generates_for_own_midtrans_only(): void
     {
-        /** Arrange enabled Platform DB settings alongside seeded Toko Maju (manual_only) and Gym Sehat (own_midtrans). */
+        /** Arrange enabled Platform DB settings alongside seeded CV Mandiri Jasa (manual_only) and Rusunawa Sejahtera (own_midtrans). */
         $this->seed(DatabaseSeeder::class);
 
         app(PlatformPaymentSettingService::class)->updateSettings([
@@ -73,38 +73,38 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
 
         Http::fake([
             'https://app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'snap-gym-001',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-gym-001',
+                'token' => 'snap-rusunawa-001',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-rusunawa-001',
             ], 201),
             'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
                 'status_code' => '201',
-                'transaction_id' => 'MID-QRIS-GYM-001',
+                'transaction_id' => 'MID-QRIS-RSN-001',
                 'qr_string' => '00020101021226620014ID.CO.GOPAY.WWW0118936000000000000000',
                 'expiry_time' => '2026-11-28 12:30:00',
                 'actions' => [
-                    ['name' => 'generate-qr-code', 'url' => 'https://api.sandbox.midtrans.com/v2/qris/MID-QRIS-GYM-001/qr-code'],
+                    ['name' => 'generate-qr-code', 'url' => 'https://api.sandbox.midtrans.com/v2/qris/MID-QRIS-RSN-001/qr-code'],
                 ],
             ], 200),
         ]);
 
-        $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $tokoBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $tokoVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('sku', 'KOPI-ARB-250')->firstOrFail();
+        $mandiriJasa = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
+        $jasaBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $mandiriJasa->getKey())->firstOrFail();
+        $jasaVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $mandiriJasa->getKey())->where('sku', 'JASA-IT-MTN')->firstOrFail();
 
-        $tokoOrder = app(OrderCreationService::class)->createOrder(
-            company: $tokoMaju,
-            branch: $tokoBranch,
+        $jasaOrder = app(OrderCreationService::class)->createOrder(
+            company: $mandiriJasa,
+            branch: $jasaBranch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $tokoVariant->getKey(), 'qty' => '2.00']],
+            items: [['product_variant_id' => $jasaVariant->getKey(), 'qty' => '1.00']],
         );
 
         $generator = app(MidtransPaymentGeneratorService::class);
 
-        /** Assert 1: Toko Maju (manual_only) is NOT available and throws DomainException without ever calling Midtrans with Platform key. */
-        $this->assertFalse($generator->isAvailableForCompany($tokoMaju));
+        /** Assert 1: CV Mandiri Jasa (manual_only) is NOT available and throws DomainException without ever calling Midtrans with Platform key. */
+        $this->assertFalse($generator->isAvailableForCompany($mandiriJasa));
 
         try {
-            $generator->generateSnapPayment($tokoOrder);
+            $generator->generateSnapPayment($jasaOrder);
             $this->fail('Expected DomainException for manual_only tenant.');
         } catch (DomainException $exception) {
             $this->assertStringContainsString('own_midtrans', $exception->getMessage());
@@ -112,33 +112,33 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
 
         Http::assertNothingSent();
 
-        /** Assert 2: Gym Sehat (own_midtrans) generates Snap and QRIS strictly using its own server_key with zero platform fee. */
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $gymVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->where('sku', 'GYM-MONTHLY-01')->firstOrFail();
+        /** Assert 2: Rusunawa Sejahtera (own_midtrans) generates Snap and QRIS strictly using its own server_key with zero platform fee. */
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $rusunawaBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $rusunawaVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
 
-        $gymOrder = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
+        $rusunawaOrder = app(OrderCreationService::class)->createOrder(
+            company: $rusunawa,
+            branch: $rusunawaBranch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
 
-        $this->assertTrue($generator->isAvailableForCompany($gymSehat));
-        $gymSnap = $generator->generateSnapPayment($gymOrder, '150000.0000');
-        $gymQris = $generator->generateQrisPayment($gymOrder, '200000.0000');
+        $this->assertTrue($generator->isAvailableForCompany($rusunawa));
+        $rusunawaSnap = $generator->generateSnapPayment($rusunawaOrder, '150000.0000');
+        $rusunawaQris = $generator->generateQrisPayment($rusunawaOrder, '200000.0000');
 
-        $this->assertSame(PaymentGatewayMode::OwnMidtrans, $gymSnap->gateway_mode);
-        $this->assertSame('0.0000', $gymSnap->platform_fee_amount);
-        $this->assertSame('150000.0000', $gymSnap->net_amount);
+        $this->assertSame(PaymentGatewayMode::OwnMidtrans, $rusunawaSnap->gateway_mode);
+        $this->assertSame('0.0000', $rusunawaSnap->platform_fee_amount);
+        $this->assertSame('150000.0000', $rusunawaSnap->net_amount);
 
-        $this->assertSame(PaymentGatewayMode::OwnMidtrans, $gymQris->gateway_mode);
-        $this->assertSame(PaymentMethod::Qris, $gymQris->payment_method);
-        $this->assertSame('0.0000', $gymQris->platform_fee_amount);
-        $this->assertSame('200000.0000', $gymQris->net_amount);
-        $this->assertSame('MID-QRIS-GYM-001', $gymQris->gateway_reference);
+        $this->assertSame(PaymentGatewayMode::OwnMidtrans, $rusunawaQris->gateway_mode);
+        $this->assertSame(PaymentMethod::Qris, $rusunawaQris->payment_method);
+        $this->assertSame('0.0000', $rusunawaQris->platform_fee_amount);
+        $this->assertSame('200000.0000', $rusunawaQris->net_amount);
+        $this->assertSame('MID-QRIS-RSN-001', $rusunawaQris->gateway_reference);
 
-        $expectedTenantAuth = 'Basic '.base64_encode('SB-Mid-server-demo-gym-sehat:');
+        $expectedTenantAuth = 'Basic '.base64_encode('SB-Mid-server-demo-rusunawa-sejahtera:');
         $unexpectedPlatformAuth = 'Basic '.base64_encode(self::PLATFORM_SERVER_KEY.':');
 
         Http::assertSent(static fn (HttpClientRequest $req): bool => str_contains($req->url(), '/snap/v1/transactions')
@@ -147,14 +147,14 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
             && $req->hasHeader('Authorization', $expectedTenantAuth));
         Http::assertNotSent(static fn (HttpClientRequest $req): bool => $req->hasHeader('Authorization', $unexpectedPlatformAuth));
 
-        /** Assert 3: Clear Gym Sehat server_key and confirm DomainException is thrown (never falls back to Platform key). */
+        /** Assert 3: Clear Rusunawa Sejahtera server_key and confirm DomainException is thrown (never falls back to Platform key). */
         CompanySetting::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $gymSehat->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->update(['midtrans_server_key' => null]);
 
         $this->expectException(DomainException::class);
-        $generator->generateSnapPayment($gymOrder);
+        $generator->generateSnapPayment($rusunawaOrder);
     }
 
     /**
@@ -173,17 +173,17 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
             ], 200),
         ]);
 
-        $nusantaraGroup = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantaraGroup->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantaraGroup->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
-        $stockBefore = InventoryStock::query()->withoutGlobalScope('company')->where('company_id', $nusantaraGroup->getKey())->where('product_variant_id', $variant->getKey())->firstOrFail();
+        $stockBefore = InventoryStock::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('product_variant_id', $variant->getKey())->firstOrFail();
         $initialQty = $stockBefore->quantity;
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $nusantaraGroup,
+            company: $rusunawa,
             branch: $branch,
-            channel: OrderChannel::Web,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '2.00']],
         );
 
@@ -196,7 +196,7 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
         $this->assertSame('0.0000', $pendingPayment->platform_fee_amount);
 
         /** Step 2: Simulate tenant Midtrans settlement webhook. */
-        $tenantKey = 'SB-Mid-server-demo-nusantara-group';
+        $tenantKey = 'SB-Mid-server-demo-rusunawa-sejahtera';
         $gross = number_format((float) $order->grand_total, 2, '.', '');
         $settledPayment = app(OrderPaymentService::class)->handleMidtransWebhook([
             'order_id' => $order->order_number,
@@ -206,7 +206,7 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
             'payment_type' => 'qris',
             'transaction_id' => 'QRIS-E2E-TX-901',
             'signature_key' => hash('sha512', $order->order_number.'200'.$gross.$tenantKey),
-        ], $nusantaraGroup);
+        ], $rusunawa);
 
         $this->assertSame($pendingPayment->getKey(), $settledPayment->getKey());
         $this->assertSame(PaymentTransactionStatus::Paid, $settledPayment->status);
@@ -235,15 +235,15 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
             ], 201),
         ]);
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $gymVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->where('sku', 'GYM-MONTHLY-01')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $rusunawaBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $rusunawaVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
+            company: $rusunawa,
+            branch: $rusunawaBranch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
 
         $generator = app(MidtransPaymentGeneratorService::class);
@@ -254,20 +254,20 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
 
         /** Act 2: Generate Snap payment locked to Mandiri VA (echannel + bill_info) on a fresh order. */
         $mandiriOrder = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
+            company: $rusunawa,
+            branch: $rusunawaBranch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
         $mandiriSnap = $generator->generateSnapPayment($mandiriOrder, '50000.0000', MidtransCoreChannel::MandiriVa);
         $this->assertSame('mandiri_va', $mandiriSnap->payment_channel);
 
         /** Act 3: Generate Snap payment locked to BCA VA (bca_va) on a fresh order. */
         $bcaOrder = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
+            company: $rusunawa,
+            branch: $rusunawaBranch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
         $bcaSnap = $generator->generateSnapPayment($bcaOrder, '50000.0000', MidtransCoreChannel::BcaVa);
         $this->assertSame('bca_va', $bcaSnap->payment_channel);
@@ -280,14 +280,14 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
 
         /** Assert disabled channel is rejected without hitting Midtrans API. */
         $disabledOrder = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
+            company: $rusunawa,
+            branch: $rusunawaBranch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
         CompanySetting::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $gymSehat->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->update(['midtrans_enabled_core_channels' => [MidtransCoreChannel::Qris->value]]);
 
         $this->expectException(DomainException::class);
@@ -314,15 +314,15 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
             'https://api.sandbox.midtrans.com/v2/*/cancel' => Http::response(['status_code' => '200'], 200),
         ]);
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $gymVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->where('sku', 'GYM-MONTHLY-01')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $rusunawaBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $rusunawaVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
-            channel: OrderChannel::Web,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            company: $rusunawa,
+            branch: $rusunawaBranch,
+            channel: OrderChannel::Invoice,
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
 
         $generator = app(MidtransPaymentGeneratorService::class);
@@ -363,20 +363,20 @@ class MidtransPaymentGeneratorServiceTest extends TestCase
             ], 201),
         ]);
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $gymBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $gymVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->where('sku', 'GYM-MONTHLY-01')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $rusunawaBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $rusunawaVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
 
         CompanySetting::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $gymSehat->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->update(['midtrans_expiry_minutes' => 30]);
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
-            branch: $gymBranch,
+            company: $rusunawa,
+            branch: $rusunawaBranch,
             channel: OrderChannel::Pos,
-            items: [['product_variant_id' => $gymVariant->getKey(), 'qty' => '1.00']],
+            items: [['product_variant_id' => $rusunawaVariant->getKey(), 'qty' => '1.00']],
         );
 
         $payment = app(MidtransPaymentGeneratorService::class)->generateSnapPayment(

@@ -18,7 +18,6 @@ use Modules\Core\Models\ProductVariant;
 use Modules\Core\Models\Voucher;
 use Modules\Core\Services\PricingCalculatorService;
 use Modules\Platform\Models\CompanySetting;
-use Modules\Transaction\Enums\KitchenStatus;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentStatus;
@@ -28,10 +27,9 @@ use Modules\Transaction\Models\OrderItem;
 use Modules\Transaction\Models\OrderLog;
 use Modules\Transaction\Models\OrderVoucher;
 use Modules\Transaction\Models\PosShift;
-use Modules\Transaction\Models\PosTable;
 
 /**
- * Atomically creates unified orders with locked pricing/cost snapshots, voucher quotas, tax, and audit logs.
+ * Atomically creates sales invoices and POS orders with locked pricing/cost snapshots, voucher quotas, tax, and audit logs.
  */
 class OrderCreationService
 {
@@ -49,7 +47,7 @@ class OrderCreationService
     /**
      * Create an order, snapshot line items, apply optional voucher and tax, and record an initial audit log.
      *
-     * @param  list<array{product_variant_id: int, qty: string|int|float, notes?: string|null, kitchen_status?: KitchenStatus|string|null}>  $items
+     * @param  list<array{product_variant_id: int, qty: string|int|float, notes?: string|null}>  $items
      */
     public function createOrder(
         Company $company,
@@ -58,18 +56,14 @@ class OrderCreationService
         array $items,
         ?Contact $contact = null,
         ?PosShift $posShift = null,
-        ?PosTable $posTable = null,
         ?string $voucherCode = null,
         ?User $createdBy = null,
-        ?int $salespersonEmployeeId = null,
         ?string $notes = null,
         ?CarbonInterface $dueDate = null,
-        ?CarbonInterface $estimatedReadyAt = null,
-        ?string $rackLocation = null,
         ?string $orderNumber = null,
         OrderStatus $initialStatus = OrderStatus::Pending,
     ): Order {
-        $this->assertRelationsOwnership($company, $branch, $contact, $posShift, $posTable);
+        $this->assertRelationsOwnership($company, $branch, $contact, $posShift);
 
         if ($items === []) {
             throw new InvalidArgumentException('An order must contain at least one line item.');
@@ -82,14 +76,10 @@ class OrderCreationService
             $items,
             $contact,
             $posShift,
-            $posTable,
             $voucherCode,
             $createdBy,
-            $salespersonEmployeeId,
             $notes,
             $dueDate,
-            $estimatedReadyAt,
-            $rackLocation,
             $orderNumber,
             $initialStatus,
         ): Order {
@@ -162,8 +152,6 @@ class OrderCreationService
                     'branch_id' => $branch->getKey(),
                     'contact_id' => $contact?->getKey(),
                     'pos_shift_id' => $posShift?->getKey(),
-                    'pos_table_id' => $posTable?->getKey(),
-                    'salesperson_employee_id' => $salespersonEmployeeId,
                     'order_number' => $orderNumber ?? $this->generateOrderNumber(),
                     'channel' => $channel,
                     'order_status' => $initialStatus,
@@ -173,8 +161,6 @@ class OrderCreationService
                     'tax_total' => $taxTotal,
                     'grand_total' => $grandTotal,
                     'due_date' => $dueDate?->toDateString(),
-                    'estimated_ready_at' => $estimatedReadyAt,
-                    'rack_location' => $rackLocation,
                     'notes' => $notes,
                 ]);
 
@@ -192,7 +178,6 @@ class OrderCreationService
                         'cost_price_snapshot' => $line['cost_price_snapshot'],
                         'discount_amount' => $line['discount_amount'],
                         'subtotal' => $line['subtotal'],
-                        'kitchen_status' => $line['kitchen_status'],
                         'notes' => $line['notes'],
                     ]);
             }
@@ -280,14 +265,13 @@ class OrderCreationService
     }
 
     /**
-     * Validate tenant ownership across branch, contact, cashier shift, and POS table.
+     * Validate tenant ownership across branch, contact, and cashier shift.
      */
     private function assertRelationsOwnership(
         Company $company,
         Branch $branch,
         ?Contact $contact,
         ?PosShift $posShift,
-        ?PosTable $posTable,
     ): void {
         $companyId = (int) $company->getKey();
 
@@ -308,18 +292,12 @@ class OrderCreationService
                 throw new DomainException('Cannot attach an order to a closed cashier shift.');
             }
         }
-
-        if ($posTable instanceof PosTable) {
-            if ((int) $posTable->company_id !== $companyId || (int) $posTable->branch_id !== (int) $branch->getKey()) {
-                throw new InvalidArgumentException('POS table does not belong to the specified company and branch.');
-            }
-        }
     }
 
     /**
      * Resolve active variant prices and build immutable line snapshots with bcmath precision.
      *
-     * @param  list<array{product_variant_id: int, qty: string|int|float, notes?: string|null, kitchen_status?: KitchenStatus|string|null}>  $items
+     * @param  list<array{product_variant_id: int, qty: string|int|float, notes?: string|null}>  $items
      * @return list<array{
      *     product_variant_id: int,
      *     sku: string,
@@ -332,7 +310,6 @@ class OrderCreationService
      *     discount_amount: string,
      *     subtotal: string,
      *     line_gross: string,
-     *     kitchen_status: string|null,
      *     notes: string|null
      * }>
      */
@@ -369,15 +346,6 @@ class OrderCreationService
             $variantName = trim((string) $variant->name);
             $itemNameSnapshot = $variantName !== '' ? "{$productName} - {$variantName}" : $productName;
 
-            $kitchenStatus = $item['kitchen_status'] ?? null;
-            if ($kitchenStatus instanceof KitchenStatus) {
-                $kitchenStatus = $kitchenStatus->value;
-            } elseif (is_string($kitchenStatus) && $kitchenStatus !== '') {
-                $kitchenStatus = KitchenStatus::from($kitchenStatus)->value;
-            } else {
-                $kitchenStatus = null;
-            }
-
             $prepared[] = [
                 'product_variant_id' => (int) $variant->getKey(),
                 'sku' => (string) $variant->sku,
@@ -390,7 +358,6 @@ class OrderCreationService
                 'discount_amount' => $lineDiscount,
                 'subtotal' => $lineSubtotal,
                 'line_gross' => $lineGross,
-                'kitchen_status' => $kitchenStatus,
                 'notes' => isset($item['notes']) ? trim((string) $item['notes']) : null,
             ];
         }

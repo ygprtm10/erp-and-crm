@@ -10,7 +10,7 @@ use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Models\SaasSubscription;
 
 /**
- * Seeds the 10 curated industry subscription bundles idempotently referencing saas_modules.
+ * Seeds the 3 Kledo-style SaaS subscription bundles (Starter, Pro, Elite) idempotently.
  */
 class SaasBundleSeeder extends Seeder
 {
@@ -28,85 +28,25 @@ class SaasBundleSeeder extends Seeder
 
         $bundles = [
             [
-                'slug' => 'paket-warung-retail',
-                'name' => 'Paket Warung & Retail',
+                'slug' => 'starter',
+                'name' => 'Starter',
+                'monthly_price' => '99000.0000',
+                'annual_price' => '990000.0000',
+                'module_slugs' => [],
+            ],
+            [
+                'slug' => 'pro',
+                'name' => 'Pro',
                 'monthly_price' => '199000.0000',
                 'annual_price' => '1990000.0000',
-                'module_slugs' => ['pos', 'inventory', 'accounting'],
+                'module_slugs' => ['accounting', 'inventory'],
             ],
             [
-                'slug' => 'paket-kafe-fnb',
-                'name' => 'Paket Kafe & F&B',
-                'monthly_price' => '399000.0000',
-                'annual_price' => '3990000.0000',
-                'module_slugs' => ['pos', 'qr_order', 'inventory', 'accounting', 'web', 'hris'],
-            ],
-            [
-                'slug' => 'paket-laundry',
-                'name' => 'Paket Laundry',
-                'monthly_price' => '329000.0000',
-                'annual_price' => '3290000.0000',
-                'module_slugs' => ['laundry', 'pos', 'accounting', 'web'],
-            ],
-            [
-                'slug' => 'paket-gym-fitness',
-                'name' => 'Paket Gym & Fitness',
-                'monthly_price' => '249000.0000',
-                'annual_price' => '2490000.0000',
-                'module_slugs' => ['membership', 'accounting', 'web'],
-            ],
-            [
-                'slug' => 'paket-kost-properti',
-                'name' => 'Paket Kost & Properti',
-                'monthly_price' => '249000.0000',
-                'annual_price' => '2490000.0000',
-                'module_slugs' => ['membership', 'accounting', 'web'],
-            ],
-            [
-                'slug' => 'paket-bimbel-kursus',
-                'name' => 'Paket Bimbel & Kursus',
-                'monthly_price' => '449000.0000',
-                'annual_price' => '4490000.0000',
-                'module_slugs' => ['membership', 'hris', 'kpi', 'accounting', 'web'],
-            ],
-            [
-                'slug' => 'paket-kantoran-hris',
-                'name' => 'Paket Kantoran & HRIS',
-                'monthly_price' => '399000.0000',
-                'annual_price' => '3990000.0000',
-                'module_slugs' => ['hris', 'iot', 'kpi', 'accounting'],
-            ],
-            [
-                'slug' => 'paket-jasa-agensi',
-                'name' => 'Paket Jasa & Agensi',
-                'monthly_price' => '349000.0000',
-                'annual_price' => '3490000.0000',
-                'module_slugs' => ['inventory', 'accounting', 'web', 'hris', 'kpi'],
-            ],
-            [
-                'slug' => 'paket-salon-barbershop',
-                'name' => 'Paket Salon & Barbershop',
-                'monthly_price' => '499000.0000',
-                'annual_price' => '4990000.0000',
-                'module_slugs' => ['pos', 'inventory', 'membership', 'hris', 'kpi', 'accounting', 'web'],
-            ],
-            [
-                'slug' => 'paket-all-in-one',
-                'name' => 'Paket All-in-One',
-                'monthly_price' => '699000.0000',
-                'annual_price' => '6990000.0000',
-                'module_slugs' => [
-                    'accounting',
-                    'inventory',
-                    'pos',
-                    'qr_order',
-                    'hris',
-                    'kpi',
-                    'iot',
-                    'membership',
-                    'laundry',
-                    'web',
-                ],
+                'slug' => 'elite',
+                'name' => 'Elite',
+                'monthly_price' => '279000.0000',
+                'annual_price' => '2790000.0000',
+                'module_slugs' => ['accounting', 'inventory', 'pos'],
             ],
         ];
 
@@ -133,7 +73,7 @@ class SaasBundleSeeder extends Seeder
             );
         }
 
-        /** Clean up or deactivate legacy bundle slugs that are not part of the curated 10-industry catalog. */
+        /** Clean up or deactivate legacy bundle slugs outside Starter, Pro, and Elite. */
         $legacyBundles = SaasBundle::query()
             ->whereNotIn('slug', $activeSlugs)
             ->get();

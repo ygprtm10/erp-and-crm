@@ -115,10 +115,10 @@ class AccountIntegrityAndSeederTest extends TestCase
         $this->seed($seeders);
 
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $sinergiKarya = Company::query()->where('slug', 'sinergi-karya')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
 
-        foreach ([$tokoMaju, $gymSehat, $sinergiKarya] as $company) {
+        foreach ([$tokoMaju, $cvMandiri] as $company) {
             $product = Product::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
 
             $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
@@ -128,6 +128,11 @@ class AccountIntegrityAndSeederTest extends TestCase
             $this->assertSame(2, Journal::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
             $this->assertSame(1, Expense::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
         }
+
+        /** Assert Rusunawa Sejahtera has 1 opening journal + 2 realistic operational expense journals (3 total). */
+        $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
+        $this->assertSame(3, Journal::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
+        $this->assertSame(2, Expense::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
 
         /** Assert unsubscribed company remains without accounting module activation or seeded journals. */
         $this->assertFalse($unsubscribedCompany->hasActiveModule('accounting'));

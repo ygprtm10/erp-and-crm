@@ -43,7 +43,7 @@ class WhatsAppFilamentUiTest extends TestCase
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $otherTenant = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
         $tokoSettings = CompanySetting::query()
             ->withoutGlobalScope('company')
@@ -61,11 +61,11 @@ class WhatsAppFilamentUiTest extends TestCase
             'error_message' => 'Timeout',
         ]);
 
-        $gymLog = WhatsAppNotificationLog::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
+        $otherLog = WhatsAppNotificationLog::query()->withoutGlobalScope('company')->create([
+            'company_id' => $otherTenant->getKey(),
             'recipient_phone' => '628999999999',
             'event_type' => WhatsAppEventType::ManualTest,
-            'message_body' => 'Log rahasia Gym Sehat',
+            'message_body' => 'Log rahasia Rusunawa Sejahtera',
             'status' => WhatsAppLogStatus::Sent,
         ]);
 
@@ -75,7 +75,7 @@ class WhatsAppFilamentUiTest extends TestCase
 
         Livewire::test(ListWhatsAppLogs::class)
             ->assertCanSeeTableRecords([$tokoFailedLog])
-            ->assertCanNotSeeTableRecords([$gymLog])
+            ->assertCanNotSeeTableRecords([$otherLog])
             ->callAction(TestAction::make('resend')->table($tokoFailedLog))
             ->assertHasNoActionErrors();
 

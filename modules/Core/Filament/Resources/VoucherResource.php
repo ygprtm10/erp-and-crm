@@ -41,14 +41,19 @@ class VoucherResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTicket;
 
     /**
-     * The navigation group in the tenant sidebar.
+     * The navigation label displayed in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Master Data';
+    protected static ?string $navigationLabel = 'Voucher & Promo';
 
     /**
-     * Sort order inside the Master Data navigation group.
+     * The navigation group in the tenant sidebar.
      */
-    protected static ?int $navigationSort = 4;
+    protected static string|UnitEnum|null $navigationGroup = 'Produk & Inventori';
+
+    /**
+     * Sort order inside the Produk & Inventori navigation group.
+     */
+    protected static ?int $navigationSort = 5;
 
     /**
      * Define the create/edit form schema for Voucher records.

@@ -69,10 +69,10 @@ class PaymentVerificationResource extends Resource
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Transaksi & POS';
+    protected static string|UnitEnum|null $navigationGroup = 'Penjualan';
 
     /**
-     * Sort order inside the Transaksi & POS navigation group.
+     * Sort order inside the Penjualan navigation group.
      */
     protected static ?int $navigationSort = 2;
 
@@ -85,18 +85,6 @@ class PaymentVerificationResource extends Resource
      * Display plural model label in UI headings.
      */
     protected static ?string $pluralModelLabel = 'Verifikasi Pembayaran';
-
-    /**
-     * Resolve the context-aware sidebar navigation group matching OrderResource for the active tenant.
-     */
-    public static function getNavigationGroup(): string|UnitEnum|null
-    {
-        $tenant = Filament::getTenant();
-
-        return $tenant instanceof Company
-            ? OrderUiContext::getTransactionNavigationGroup($tenant)
-            : static::$navigationGroup;
-    }
 
     /**
      * Prevent creating proof records manually inside this verification queue.

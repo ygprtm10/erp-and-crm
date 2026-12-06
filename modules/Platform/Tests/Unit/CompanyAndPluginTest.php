@@ -32,7 +32,6 @@ class CompanyAndPluginTest extends TestCase
             'name',
             'slug',
             'custom_domain',
-            'business_type',
             'is_active',
         ]));
 

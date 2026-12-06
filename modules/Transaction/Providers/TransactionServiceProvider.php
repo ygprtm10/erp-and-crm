@@ -8,8 +8,8 @@ use App\Support\BaseModuleServiceProvider;
 use Modules\Transaction\Services\MidtransPaymentGeneratorService;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
-use Modules\Transaction\Services\OrderStageService;
 use Modules\Transaction\Services\PosShiftService;
+use Modules\Transaction\Services\PublicOnlinePaymentUiService;
 
 /**
  * Service provider for the unified Transaction domain module.
@@ -33,6 +33,6 @@ class TransactionServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(OrderCreationService::class);
         $this->app->singleton(OrderPaymentService::class);
         $this->app->singleton(MidtransPaymentGeneratorService::class);
-        $this->app->singleton(OrderStageService::class);
+        $this->app->singleton(PublicOnlinePaymentUiService::class);
     }
 }

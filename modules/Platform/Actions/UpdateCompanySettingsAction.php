@@ -53,44 +53,6 @@ class UpdateCompanySettingsAction
             'midtrans_expiry_minutes' => $this->normalizeExpiryMinutes($attributes['midtrans_expiry_minutes'] ?? null),
         ];
 
-        /** Persist optional HRIS payroll defaults only when provided to preserve existing flags. */
-        if (array_key_exists('enable_pph21', $attributes)) {
-            $payload['enable_pph21'] = (bool) $attributes['enable_pph21'];
-        }
-
-        if (array_key_exists('enable_bpjs_kesehatan', $attributes)) {
-            $payload['enable_bpjs_kesehatan'] = (bool) $attributes['enable_bpjs_kesehatan'];
-        }
-
-        if (array_key_exists('enable_bpjs_ketenagakerjaan', $attributes)) {
-            $payload['enable_bpjs_ketenagakerjaan'] = (bool) $attributes['enable_bpjs_ketenagakerjaan'];
-        }
-
-        if (array_key_exists('bpjs_jkk_rate', $attributes)) {
-            $payload['bpjs_jkk_rate'] = bcadd((string) $attributes['bpjs_jkk_rate'], '0', 4);
-        }
-
-        /** Persist optional Membership auto-billing defaults only when provided. */
-        if (array_key_exists('membership_auto_billing_enabled', $attributes)) {
-            $payload['membership_auto_billing_enabled'] = (bool) $attributes['membership_auto_billing_enabled'];
-        }
-
-        if (array_key_exists('membership_renewal_days_before', $attributes)) {
-            $payload['membership_renewal_days_before'] = $this->normalizeMembershipRenewalDaysBefore(
-                $attributes['membership_renewal_days_before']
-            );
-        }
-
-        if (array_key_exists('membership_auto_billing_time', $attributes)) {
-            $payload['membership_auto_billing_time'] = $this->normalizeMembershipAutoBillingTime(
-                $attributes['membership_auto_billing_time']
-            );
-        }
-
-        if (array_key_exists('membership_auto_billing_send_whatsapp', $attributes)) {
-            $payload['membership_auto_billing_send_whatsapp'] = (bool) $attributes['membership_auto_billing_send_whatsapp'];
-        }
-
         return CompanySetting::query()
             ->withoutGlobalScope('company')
             ->updateOrCreate(
@@ -146,41 +108,5 @@ class UpdateCompanySettingsAction
         }
 
         return $minutes;
-    }
-
-    /**
-     * Validate and normalize membership auto-billing lead days within 1..30.
-     */
-    private function normalizeMembershipRenewalDaysBefore(mixed $raw): int
-    {
-        if ($raw === null || $raw === '') {
-            return CompanySetting::DEFAULT_MEMBERSHIP_RENEWAL_DAYS_BEFORE;
-        }
-
-        $days = filter_var($raw, FILTER_VALIDATE_INT);
-
-        if ($days === false || $days < 1 || $days > 30) {
-            throw new InvalidArgumentException('Membership renewal days before must be an integer between 1 and 30.');
-        }
-
-        return $days;
-    }
-
-    /**
-     * Validate and normalize daily membership auto-billing execution time to HH:MM format.
-     */
-    private function normalizeMembershipAutoBillingTime(mixed $raw): string
-    {
-        if ($raw === null || trim((string) $raw) === '') {
-            return CompanySetting::DEFAULT_MEMBERSHIP_AUTO_BILLING_TIME;
-        }
-
-        $trimmed = trim((string) $raw);
-
-        if (preg_match('/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/', $trimmed, $matches) !== 1) {
-            throw new InvalidArgumentException('Membership auto-billing time must be in valid 24-hour HH:MM format.');
-        }
-
-        return $matches[1].':'.$matches[2];
     }
 }

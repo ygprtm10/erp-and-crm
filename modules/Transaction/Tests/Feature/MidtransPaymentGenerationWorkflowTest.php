@@ -32,7 +32,7 @@ class MidtransPaymentGenerationWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const TENANT_SERVER_KEY = 'SB-Mid-server-demo-nusantara-group';
+    private const TENANT_SERVER_KEY = 'SB-Mid-server-demo-rusunawa-sejahtera';
 
     /**
      * Configure Midtrans sandbox endpoint URLs before each test.
@@ -68,22 +68,22 @@ class MidtransPaymentGenerationWorkflowTest extends TestCase
             ], 200),
         ]);
 
-        $owner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $owner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+            company: $rusunawa,
             branch: $branch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $variant->getKey(), 'qty' => '2.00']],
+            items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
             orderNumber: 'TRX-ONLINE-001',
         );
 
         $this->actingAs($owner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         /** Act 1: Generate partial Snap Link payment (100,000). */
         Livewire::test(ViewOrder::class, ['record' => $order->getKey()])
@@ -112,10 +112,10 @@ class MidtransPaymentGenerationWorkflowTest extends TestCase
 
         /** Act 3: Generate Direct-to-Channel Snap QRIS payment on a second unpaid invoice order. */
         $secondOrder = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+            company: $rusunawa,
             branch: $branch,
             channel: OrderChannel::Invoice,
-            items: [['product_variant_id' => $variant->getKey(), 'qty' => '2.00']],
+            items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
             orderNumber: 'TRX-ONLINE-002',
         );
 
@@ -156,13 +156,13 @@ class MidtransPaymentGenerationWorkflowTest extends TestCase
             ], 200),
         ]);
 
-        $owner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $owner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
         $this->actingAs($owner);
         Filament::setCurrentPanel(Filament::getPanel('pos'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         /** Act 1: Add product to POS cart and checkout with QRIS Midtrans (Online). */
         $component = Livewire::test(PosCashierPage::class)
@@ -175,8 +175,8 @@ class MidtransPaymentGenerationWorkflowTest extends TestCase
 
         $order = Order::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $nusantara->getKey())
-            ->where('order_number', '!=', 'TRX-NUSANTARA-POS-001')
+            ->where('company_id', $rusunawa->getKey())
+            ->whereNotIn('order_number', ['INV-RSN-001', 'INV-RSN-002', 'POS-RSN-001'])
             ->latest('id')
             ->firstOrFail();
 
@@ -186,7 +186,7 @@ class MidtransPaymentGenerationWorkflowTest extends TestCase
         $grossAmount = number_format((float) $order->grand_total, 2, '.', '');
 
         /** Act 2: Deliver tenant Midtrans settlement webhook, then click checkQrisPaymentStatus on PosCashierPage. */
-        $this->postJson('/api/webhooks/midtrans/tenant/nusantara-group', [
+        $this->postJson('/api/webhooks/midtrans/tenant/rusunawa-sejahtera', [
             'order_id' => $order->order_number,
             'status_code' => '200',
             'gross_amount' => $grossAmount,

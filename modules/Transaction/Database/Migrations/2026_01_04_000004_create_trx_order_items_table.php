@@ -28,7 +28,6 @@ return new class extends Migration
             $table->decimal('cost_price_snapshot', 19, 4)->default('0.0000');
             $table->decimal('discount_amount', 19, 4)->default('0.0000');
             $table->decimal('subtotal', 19, 4);
-            $table->string('kitchen_status', 24)->nullable();
             $table->text('notes')->nullable();
             $table->timestamps();
 

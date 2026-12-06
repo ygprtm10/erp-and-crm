@@ -9,7 +9,6 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
-use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Enums\MidtransCoreChannel;
@@ -21,7 +20,7 @@ use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Models\SaasModule;
 
 /**
- * Seeds 10 isolated industry demo tenants, owner accounts, BYOG/manual settings, manual payment methods, and modules.
+ * Seeds 3 realistic Kledo-aligned demo tenants, owner accounts, BYOG/manual settings, manual payment methods, and modules.
  */
 class TenantDemoSeeder extends Seeder
 {
@@ -44,64 +43,55 @@ class TenantDemoSeeder extends Seeder
         $demoTenants = [
             [
                 'owner' => [
+                    'name' => 'Owner Rusunawa Sejahtera',
+                    'email' => 'rusunawa@test.com',
+                    'phone' => '081200000001',
+                ],
+                'company' => [
+                    'name' => 'Rusunawa Sejahtera',
+                    'slug' => 'rusunawa-sejahtera',
+                ],
+                'settings' => [
+                    'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
+                    'midtrans_is_production' => false,
+                    'midtrans_merchant_id' => 'DEMO-RUSUN-M01',
+                    'midtrans_server_key' => 'SB-Mid-server-demo-rusunawa-sejahtera',
+                    'midtrans_client_key' => 'SB-Mid-client-demo-rusunawa-sejahtera',
+                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
+                ],
+                'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223301', 'qris_nmid' => 'ID1020000000001'],
+                'module_slugs' => ['accounting', 'inventory', 'pos'],
+            ],
+            [
+                'owner' => [
                     'name' => 'Owner Toko Maju',
                     'email' => 'owner@test.com',
-                    'phone' => '081200000001',
+                    'phone' => '081200000002',
                 ],
                 'company' => [
                     'name' => 'Toko Maju',
                     'slug' => 'toko-maju',
-                    'business_type' => BusinessType::Retail->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => null,
-                    'midtrans_server_key' => null,
-                    'midtrans_client_key' => null,
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223301', 'qris_nmid' => 'ID1020000000001'],
-                'module_slugs' => ['pos', 'inventory', 'accounting'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Owner Gym Sehat',
-                    'email' => 'owner2@test.com',
-                    'phone' => '081200000002',
-                ],
-                'company' => [
-                    'name' => 'Gym Sehat',
-                    'slug' => 'gym-sehat',
-                    'business_type' => BusinessType::Gym->value,
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
                     'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => 'DEMO-GYM-M01',
-                    'midtrans_server_key' => 'SB-Mid-server-demo-gym-sehat',
-                    'midtrans_client_key' => 'SB-Mid-client-demo-gym-sehat',
+                    'midtrans_merchant_id' => 'DEMO-TOKO-M01',
+                    'midtrans_server_key' => 'SB-Mid-server-demo-toko-maju',
+                    'midtrans_client_key' => 'SB-Mid-client-demo-toko-maju',
                     'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
                 ],
                 'bank' => ['bank_name' => 'Mandiri', 'account_number' => '1100223302', 'qris_nmid' => 'ID1020000000002'],
-                'module_slugs' => ['membership', 'accounting', 'web'],
+                'module_slugs' => ['accounting', 'inventory', 'pos'],
             ],
             [
                 'owner' => [
-                    'name' => 'Owner Kilat Laundry',
-                    'email' => 'laundry@test.com',
+                    'name' => 'Owner CV Mandiri Jasa',
+                    'email' => 'jasa@test.com',
                     'phone' => '081200000003',
                 ],
                 'company' => [
-                    'name' => 'Kilat Laundry',
-                    'slug' => 'kilat-laundry',
-                    'business_type' => BusinessType::Laundry->value,
+                    'name' => 'CV Mandiri Jasa',
+                    'slug' => 'cv-mandiri-jasa',
                 ],
                 'settings' => [
                     'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
@@ -110,198 +100,9 @@ class TenantDemoSeeder extends Seeder
                     'midtrans_server_key' => null,
                     'midtrans_client_key' => null,
                     'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
                 ],
                 'bank' => ['bank_name' => 'BRI', 'account_number' => '1100223303', 'qris_nmid' => 'ID1020000000003'],
-                'module_slugs' => ['laundry', 'pos', 'accounting', 'web'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Owner Kost Harmoni',
-                    'email' => 'kost@test.com',
-                    'phone' => '081200000004',
-                ],
-                'company' => [
-                    'name' => 'Kost Harmoni',
-                    'slug' => 'kost-harmoni',
-                    'business_type' => BusinessType::Kost->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => null,
-                    'midtrans_server_key' => null,
-                    'midtrans_client_key' => null,
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BNI', 'account_number' => '1100223304', 'qris_nmid' => 'ID1020000000004'],
-                'module_slugs' => ['membership', 'accounting', 'web'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Owner Bimbel Cerdas',
-                    'email' => 'bimbel@test.com',
-                    'phone' => '081200000005',
-                ],
-                'company' => [
-                    'name' => 'Bimbel Cerdas',
-                    'slug' => 'bimbel-cerdas',
-                    'business_type' => BusinessType::Bimbel->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => 'DEMO-BIMBEL-M01',
-                    'midtrans_server_key' => 'SB-Mid-server-demo-bimbel-cerdas',
-                    'midtrans_client_key' => 'SB-Mid-client-demo-bimbel-cerdas',
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223305', 'qris_nmid' => 'ID1020000000005'],
-                'module_slugs' => ['membership', 'hris', 'kpi', 'accounting', 'web'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Direktur PT Sinergi Karya',
-                    'email' => 'office@test.com',
-                    'phone' => '081200000006',
-                ],
-                'company' => [
-                    'name' => 'PT Sinergi Karya',
-                    'slug' => 'sinergi-karya',
-                    'business_type' => BusinessType::Office->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => 'DEMO-SINERGI-M01',
-                    'midtrans_server_key' => 'SB-Mid-server-demo-sinergi-karya',
-                    'midtrans_client_key' => 'SB-Mid-client-demo-sinergi-karya',
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => true,
-                    'enable_bpjs_kesehatan' => true,
-                    'enable_bpjs_ketenagakerjaan' => true,
-                ],
-                'bank' => ['bank_name' => 'Mandiri', 'account_number' => '1100223306', 'qris_nmid' => 'ID1020000000006'],
-                'module_slugs' => ['hris', 'iot', 'kpi', 'accounting'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Owner Prima Service',
-                    'email' => 'jasa@test.com',
-                    'phone' => '081200000007',
-                ],
-                'company' => [
-                    'name' => 'Prima Service',
-                    'slug' => 'prima-service',
-                    'business_type' => BusinessType::Service->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => null,
-                    'midtrans_server_key' => null,
-                    'midtrans_client_key' => null,
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223307', 'qris_nmid' => 'ID1020000000007'],
-                'module_slugs' => ['inventory', 'accounting', 'web', 'hris', 'kpi'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Owner Kopi Nusantara',
-                    'email' => 'cafe@test.com',
-                    'phone' => '081200000008',
-                ],
-                'company' => [
-                    'name' => 'Kopi Nusantara',
-                    'slug' => 'kopi-nusantara',
-                    'business_type' => BusinessType::Fnb->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => null,
-                    'midtrans_server_key' => null,
-                    'midtrans_client_key' => null,
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BRI', 'account_number' => '1100223308', 'qris_nmid' => 'ID1020000000008'],
-                'module_slugs' => ['pos', 'qr_order', 'inventory', 'accounting', 'web', 'hris'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Owner Gaya Studio',
-                    'email' => 'salon@test.com',
-                    'phone' => '081200000009',
-                ],
-                'company' => [
-                    'name' => 'Gaya Studio',
-                    'slug' => 'gaya-studio',
-                    'business_type' => BusinessType::Retail->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::ManualOnly,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => null,
-                    'midtrans_server_key' => null,
-                    'midtrans_client_key' => null,
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BNI', 'account_number' => '1100223309', 'qris_nmid' => 'ID1020000000009'],
-                'module_slugs' => ['pos', 'inventory', 'membership', 'hris', 'kpi', 'accounting', 'web'],
-            ],
-            [
-                'owner' => [
-                    'name' => 'Direktur Nusantara Group',
-                    'email' => 'enterprise@test.com',
-                    'phone' => '081200000010',
-                ],
-                'company' => [
-                    'name' => 'Nusantara Group',
-                    'slug' => 'nusantara-group',
-                    'business_type' => BusinessType::Hybrid->value,
-                ],
-                'settings' => [
-                    'payment_gateway_mode' => PaymentGatewayMode::OwnMidtrans,
-                    'midtrans_is_production' => false,
-                    'midtrans_merchant_id' => 'DEMO-NUSANTARA-M01',
-                    'midtrans_server_key' => 'SB-Mid-server-demo-nusantara-group',
-                    'midtrans_client_key' => 'SB-Mid-client-demo-nusantara-group',
-                    'midtrans_enabled_core_channels' => MidtransCoreChannel::values(),
-                    'enable_pph21' => false,
-                    'enable_bpjs_kesehatan' => false,
-                    'enable_bpjs_ketenagakerjaan' => false,
-                ],
-                'bank' => ['bank_name' => 'BCA', 'account_number' => '1100223310', 'qris_nmid' => 'ID1020000000010'],
-                'module_slugs' => [
-                    'accounting',
-                    'inventory',
-                    'pos',
-                    'qr_order',
-                    'hris',
-                    'kpi',
-                    'iot',
-                    'membership',
-                    'laundry',
-                    'web',
-                ],
+                'module_slugs' => ['accounting', 'inventory'],
             ],
         ];
 
@@ -317,7 +118,7 @@ class TenantDemoSeeder extends Seeder
      *
      * @param  array{
      *     owner: array{name: string, email: string, phone: string},
-     *     company: array{name: string, slug: string, business_type: string},
+     *     company: array{name: string, slug: string},
      *     settings: array<string, mixed>,
      *     bank: array{bank_name: string, account_number: string, qris_nmid: string},
      *     module_slugs: array<int, string>
@@ -343,7 +144,6 @@ class TenantDemoSeeder extends Seeder
             ['slug' => $tenantData['company']['slug']],
             [
                 'name' => $tenantData['company']['name'],
-                'business_type' => $tenantData['company']['business_type'],
                 'is_active' => true,
             ],
         );
@@ -356,7 +156,7 @@ class TenantDemoSeeder extends Seeder
         /** Provision default branch and initial settings via Platform registration event. */
         CompanyRegistered::dispatch($company);
 
-        /** Enforce the target BYOG/manual payment gateway and HRIS statutory default configuration idempotently. */
+        /** Enforce the target BYOG/manual payment gateway configuration idempotently. */
         CompanySetting::query()
             ->withoutGlobalScope('company')
             ->updateOrCreate(

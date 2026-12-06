@@ -6,15 +6,12 @@ namespace Modules\Platform\Providers;
 
 use App\Support\BaseModuleServiceProvider;
 use Illuminate\Support\Facades\Event;
-use Modules\Hris\Events\PayrollPaid;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Actions\UpdateCompanySettingsAction;
 use Modules\Platform\Console\Commands\SendDueInvoiceRemindersCommand;
 use Modules\Platform\Events\CompanyRegistered;
 use Modules\Platform\Listeners\InitializeTenantPlatformDefaults;
-use Modules\Platform\Listeners\SendLaundryReadyWhatsAppListener;
 use Modules\Platform\Listeners\SendOrderPaidWhatsAppListener;
-use Modules\Platform\Listeners\SendPayrollPaidWhatsAppListener;
 use Modules\Platform\Services\CompanyModuleManagementService;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use Modules\Platform\Services\PaymentGatewayResolver;
@@ -24,7 +21,6 @@ use Modules\Platform\Services\SaasMidtransWebhookService;
 use Modules\Platform\Services\SaasSubscriptionCheckoutService;
 use Modules\Platform\Services\TenantModuleCatalogService;
 use Modules\Transaction\Events\OrderPaid;
-use Modules\Web\Events\LaundryOrderReady;
 
 /**
  * Service provider for the Platform SaaS core domain module.
@@ -75,7 +71,5 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
     {
         Event::listen(CompanyRegistered::class, InitializeTenantPlatformDefaults::class);
         Event::listen(OrderPaid::class, SendOrderPaidWhatsAppListener::class);
-        Event::listen(LaundryOrderReady::class, SendLaundryReadyWhatsAppListener::class);
-        Event::listen(PayrollPaid::class, SendPayrollPaidWhatsAppListener::class);
     }
 }

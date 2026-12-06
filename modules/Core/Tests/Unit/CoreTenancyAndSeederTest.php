@@ -57,18 +57,18 @@ class CoreTenancyAndSeederTest extends TestCase
         $this->seed($seeders);
 
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $kopiNusantara = Company::query()->where('slug', 'kopi-nusantara')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
 
-        /** Assert exact record counts across all 10 companies without duplication across consecutive seed runs. */
-        $this->assertSame(10, Branch::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(40, Contact::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(15, Category::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(26, Product::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(26, ProductVariant::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(5, InventoryStock::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(5, StockMovement::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(5, Voucher::query()->withoutGlobalScope('company')->count());
+        /** Assert exact record counts across all 3 companies without duplication across consecutive seed runs. */
+        $this->assertSame(3, Branch::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(9, Contact::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(6, Category::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(14, Product::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(14, ProductVariant::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(7, InventoryStock::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(7, StockMovement::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(3, Voucher::query()->withoutGlobalScope('company')->count());
 
         /** Assert BelongsToCompany strictly scopes queries when switching active Filament tenant. */
         Filament::setTenant($tokoMaju, isQuiet: true);
@@ -79,22 +79,17 @@ class CoreTenancyAndSeederTest extends TestCase
         $this->assertSame(['HEMAT10'], Voucher::query()->pluck('code')->all());
         $this->assertCount(3, InventoryStock::query()->get());
 
-        Filament::setTenant($gymSehat, isQuiet: true);
-        $this->assertCount(20, Contact::query()->get());
-        $this->assertSame(14, Contact::query()->where('is_member', true)->count());
-        $this->assertSame(17, Contact::query()->where('is_customer', true)->count());
-        $this->assertSame(3, Contact::query()->where('is_vendor', true)->count());
-        $this->assertEqualsCanonicalizing(
-            ['Paket Bulanan All-Access', 'Paket Kuota 10 Kunjungan'],
-            Product::query()->pluck('name')->all(),
-        );
-        $this->assertFalse(Product::query()->firstOrFail()->track_stock);
-        $this->assertSame([], Voucher::query()->pluck('code')->all());
-        $this->assertSame([], InventoryStock::query()->pluck('quantity')->all());
+        Filament::setTenant($rusunawa, isQuiet: true);
+        $this->assertCount(4, Contact::query()->get());
+        $this->assertSame(3, Contact::query()->where('is_customer', true)->count());
+        $this->assertSame(1, Contact::query()->where('is_vendor', true)->count());
+        $this->assertCount(8, Product::query()->get());
+        $this->assertSame(['WARGA10'], Voucher::query()->pluck('code')->all());
+        $this->assertCount(3, InventoryStock::query()->get());
 
-        Filament::setTenant($kopiNusantara, isQuiet: true);
-        $this->assertSame(['NGOPI10'], Voucher::query()->pluck('code')->all());
-        $this->assertSame(['30.00'], InventoryStock::query()->pluck('quantity')->all());
+        Filament::setTenant($cvMandiri, isQuiet: true);
+        $this->assertSame(['JASA50K'], Voucher::query()->pluck('code')->all());
+        $this->assertSame(['15.00'], InventoryStock::query()->pluck('quantity')->all());
     }
 
     /**

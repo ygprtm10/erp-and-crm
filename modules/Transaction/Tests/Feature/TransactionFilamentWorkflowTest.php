@@ -15,7 +15,6 @@ use Modules\Accounting\Enums\JournalStatus;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Journal;
 use Modules\Core\Models\Branch;
-use Modules\Core\Models\Contact;
 use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\ProductVariant;
 use Modules\Transaction\Enums\OrderChannel;
@@ -27,10 +26,8 @@ use Modules\Transaction\Filament\Pages\PosCashierPage;
 use Modules\Transaction\Filament\Resources\OrderResource\Pages\ViewOrder;
 use Modules\Transaction\Filament\Resources\PosShiftResource\Pages\ListPosShifts;
 use Modules\Transaction\Models\Order;
-use Modules\Transaction\Models\OrderStage;
 use Modules\Transaction\Models\PosShift;
 use Modules\Transaction\Services\OrderCreationService;
-use Modules\Web\Services\LaundryOperationsService;
 use Tests\TestCase;
 
 /**
@@ -45,7 +42,7 @@ class TransactionFilamentWorkflowTest extends TestCase
      */
     public function test_full_pos_cashier_flow_from_shift_to_voucher_checkout_stock_and_journal(): void
     {
-        /** Arrange seeded Toko Maju (stock 48.00, 1 open shift, 3 journals). */
+        /** Arrange seeded Toko Maju (opening shift 500k + cash sale 150k = 650k expected cash). */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
@@ -58,15 +55,15 @@ class TransactionFilamentWorkflowTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($tokoMaju, isQuiet: true);
 
-        /** Step 1: Close existing open shift via ListPosShifts table action (opening 200k + cash sale 150k = 350k). */
+        /** Step 1: Close existing open shift via ListPosShifts table action (opening 500k + cash sale 150k = 650k). */
         Livewire::test(ListPosShifts::class)
             ->callAction(TestAction::make('closeShift')->table($seededShift), data: [
-                'actual_cash' => '350000',
+                'actual_cash' => '650000',
             ])
             ->assertHasNoActionErrors();
 
         $this->assertSame(PosShiftStatus::Closed, $seededShift->refresh()->status);
-        $this->assertSame('350000.0000', $seededShift->expected_cash);
+        $this->assertSame('650000.0000', $seededShift->expected_cash);
 
         /** PosCashierPage should display guided no-shift state before opening a fresh shift. */
         Filament::setCurrentPanel(Filament::getPanel('pos'));
@@ -100,12 +97,13 @@ class TransactionFilamentWorkflowTest extends TestCase
 
         /** Assert new paid order created (67,500.0000). */
         $newOrder = Order::query()
-            ->where('order_number', '!=', 'TRX-SEED-001')
+            ->whereNotIn('order_number', ['TRX-SEED-001', 'INV-TOKO-001'])
             ->latest('id')
             ->firstOrFail();
 
         $this->assertSame(PaymentStatus::Paid, $newOrder->payment_status);
         $this->assertSame('75000.0000', $newOrder->subtotal);
+        $this->assertSame('75000.0000', bcadd($newOrder->grand_total, $newOrder->discount_total, 4));
         $this->assertSame('7500.0000', $newOrder->discount_total);
         $this->assertSame('67500.0000', $newOrder->grand_total);
 
@@ -132,11 +130,11 @@ class TransactionFilamentWorkflowTest extends TestCase
     }
 
     /**
-     * Ensure OrderResource ViewOrder executes recordPayment, updateStage, and cancelOrder actions properly.
+     * Ensure OrderResource ViewOrder executes recordPayment and cancelOrder actions cleanly.
      */
-    public function test_order_resource_executes_payment_stage_and_cancel_actions(): void
+    public function test_order_resource_executes_payment_and_cancel_actions(): void
     {
-        /** Arrange Toko Maju with two unpaid orders. */
+        /** Arrange Toko Maju with two unpaid invoices. */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
@@ -165,9 +163,8 @@ class TransactionFilamentWorkflowTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($tokoMaju, isQuiet: true);
 
-        /** Act 1: Verify retail goods invoice hides updateStage, then record full manual payment. */
+        /** Act 1: Record full manual payment via ViewOrder recordPayment action. */
         Livewire::test(ViewOrder::class, ['record' => $orderToSettle->getKey()])
-            ->assertActionHidden('updateStage')
             ->callAction('recordPayment', data: [
                 'payment_method' => PaymentMethod::Cash->value,
                 'account_id' => $cashAccount->getKey(),
@@ -180,7 +177,7 @@ class TransactionFilamentWorkflowTest extends TestCase
         $this->assertSame('49.00', InventoryStock::query()->where('product_variant_id', $variant->getKey())->firstOrFail()->quantity);
         $this->assertTrue(Journal::query()->where('reference_type', Order::class)->where('reference_id', $orderToSettle->getKey())->exists());
 
-        /** Act 2: Cancel unpaid order via ViewOrder cancelOrder action. */
+        /** Act 2: Cancel unpaid invoice via ViewOrder cancelOrder action. */
         Livewire::test(ViewOrder::class, ['record' => $orderToCancel->getKey()])
             ->callAction('cancelOrder', data: [
                 'reason' => 'Customer requested cancellation',
@@ -188,47 +185,5 @@ class TransactionFilamentWorkflowTest extends TestCase
             ->assertHasNoActionErrors();
 
         $this->assertSame(OrderStatus::Cancelled, $orderToCancel->refresh()->order_status);
-
-        /** Act 3: Verify Kilat Laundry hides updateStage in OrderResource while Prima Service service invoices retain it. */
-        $laundryOwner = User::query()->where('email', 'laundry@test.com')->firstOrFail();
-        $kilatLaundry = Company::query()->where('slug', 'kilat-laundry')->firstOrFail();
-        $laundryBranch = Branch::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->firstOrFail();
-        $laundryContact = Contact::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->firstOrFail();
-        $laundryVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $kilatLaundry->getKey())->where('sku', 'LND-CUCI-KOMPLIT')->firstOrFail();
-
-        $laundryOrder = app(LaundryOperationsService::class)->createLaundryOrder(
-            company: $kilatLaundry,
-            branchId: (int) $laundryBranch->getKey(),
-            contactId: (int) $laundryContact->getKey(),
-            items: [['product_variant_id' => (int) $laundryVariant->getKey(), 'qty' => '2.00']],
-            estimatedReadyAt: now()->addDays(2),
-        );
-
-        $this->actingAs($laundryOwner);
-        Filament::setTenant($kilatLaundry, isQuiet: true);
-
-        Livewire::test(ViewOrder::class, ['record' => $laundryOrder->getKey()])
-            ->assertActionHidden('updateStage');
-
-        $serviceOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
-        $primaService = Company::query()->where('slug', 'prima-service')->firstOrFail();
-        $serviceInvoice = Order::query()
-            ->withoutGlobalScope('company')
-            ->where('company_id', $primaService->getKey())
-            ->where('order_number', 'TRX-JASA-INV-001')
-            ->firstOrFail();
-
-        $this->actingAs($serviceOwner);
-        Filament::setTenant($primaService, isQuiet: true);
-
-        Livewire::test(ViewOrder::class, ['record' => $serviceInvoice->getKey()])
-            ->assertActionVisible('updateStage')
-            ->callAction('updateStage', data: [
-                'stage_name' => 'Quality Control & Serah Terima',
-                'notes' => 'Seluruh unit AC diuji dengan baik',
-            ])
-            ->assertHasNoActionErrors();
-
-        $this->assertTrue(OrderStage::query()->withoutGlobalScope('company')->where('order_id', $serviceInvoice->getKey())->where('stage_name', 'Quality Control & Serah Terima')->exists());
     }
 }

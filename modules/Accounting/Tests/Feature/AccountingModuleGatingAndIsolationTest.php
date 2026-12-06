@@ -91,38 +91,38 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
     }
 
     /**
-     * Ensure accounts, journals, and expenses remain strictly isolated between Toko Maju and Gym Sehat.
+     * Ensure accounts, journals, and expenses remain strictly isolated between Toko Maju and Rusunawa Sejahtera.
      */
     public function test_enforces_cross_tenant_isolation_for_accounts_journals_and_expenses(): void
     {
-        /** Arrange both Toko Maju and Gym Sehat with active accounting module and independent records. */
+        /** Arrange both Toko Maju and Rusunawa Sejahtera with active accounting module and independent records. */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $otherTenant = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
-        $gymAccounts = Account::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->get()->keyBy('code');
+        $otherAccounts = Account::query()->withoutGlobalScope('company')->where('company_id', $otherTenant->getKey())->get()->keyBy('code');
 
-        $gymJournal = app(JournalPostingService::class)->createAndPostJournal(
-            company: $gymSehat,
+        $otherJournal = app(JournalPostingService::class)->createAndPostJournal(
+            company: $otherTenant,
             journalDate: '2026-11-27',
-            description: 'Gym Sehat private journal',
+            description: 'Rusunawa private journal',
             items: [
-                ['account_id' => $gymAccounts->get('1101')->getKey(), 'debit' => '500000.0000'],
-                ['account_id' => $gymAccounts->get('3101')->getKey(), 'credit' => '500000.0000'],
+                ['account_id' => $otherAccounts->get('1101')->getKey(), 'debit' => '500000.0000'],
+                ['account_id' => $otherAccounts->get('3101')->getKey(), 'credit' => '500000.0000'],
             ],
         );
 
-        $gymExpense = app(ExpenseService::class)->recordExpense(
-            company: $gymSehat,
-            expenseAccount: $gymAccounts->get('6102'),
+        $otherExpense = app(ExpenseService::class)->recordExpense(
+            company: $otherTenant,
+            expenseAccount: $otherAccounts->get('6102'),
             amount: '150000.0000',
             expenseDate: '2026-11-27',
-            notes: 'Gym private utility',
+            notes: 'Rusunawa private utility',
         );
 
-        $gymCashAccount = $gymAccounts->get('1101');
+        $otherCashAccount = $otherAccounts->get('1101');
         $tokoCashAccount = Account::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('code', '1101')->firstOrFail();
         $tokoJournal = Journal::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
         $tokoExpense = Expense::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
@@ -131,15 +131,15 @@ class AccountingModuleGatingAndIsolationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($tokoMaju, isQuiet: true);
 
-        /** Assert Toko Maju tables show only Toko Maju records and never Gym Sehat records. */
-        Livewire::test(ListAccounts::class)->assertCanSeeTableRecords([$tokoCashAccount])->assertCanNotSeeTableRecords([$gymCashAccount]);
-        Livewire::test(ListJournals::class)->assertCanSeeTableRecords([$tokoJournal])->assertCanNotSeeTableRecords([$gymJournal]);
-        Livewire::test(ListExpenses::class)->assertCanSeeTableRecords([$tokoExpense])->assertCanNotSeeTableRecords([$gymExpense]);
+        /** Assert Toko Maju tables show only Toko Maju records and never Rusunawa Sejahtera records. */
+        Livewire::test(ListAccounts::class)->assertCanSeeTableRecords([$tokoCashAccount])->assertCanNotSeeTableRecords([$otherCashAccount]);
+        Livewire::test(ListJournals::class)->assertCanSeeTableRecords([$tokoJournal])->assertCanNotSeeTableRecords([$otherJournal]);
+        Livewire::test(ListExpenses::class)->assertCanSeeTableRecords([$tokoExpense])->assertCanNotSeeTableRecords([$otherExpense]);
 
-        /** Assert direct edit/view URLs targeting Gym Sehat IDs under Toko Maju return 404 Not Found. */
-        $this->get('/app/'.$tokoMaju->slug.'/accounts/'.$gymCashAccount->getKey().'/edit')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/journals/'.$gymJournal->getKey())->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/expenses/'.$gymExpense->getKey().'/edit')->assertNotFound();
+        /** Assert direct edit/view URLs targeting Rusunawa Sejahtera IDs under Toko Maju return 404 Not Found. */
+        $this->get('/app/'.$tokoMaju->slug.'/accounts/'.$otherCashAccount->getKey().'/edit')->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/journals/'.$otherJournal->getKey())->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/expenses/'.$otherExpense->getKey().'/edit')->assertNotFound();
     }
 
     /**

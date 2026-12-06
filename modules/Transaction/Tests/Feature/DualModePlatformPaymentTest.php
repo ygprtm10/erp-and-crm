@@ -20,6 +20,7 @@ use Modules\Core\Models\ProductVariant;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\MidtransDisplayMode;
 use Modules\Platform\Enums\MidtransPaymentMode;
+use Modules\Platform\Enums\PaymentGatewayMode as CompanyPaymentGatewayMode;
 use Modules\Platform\Models\CompanySetting;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
@@ -43,7 +44,7 @@ class DualModePlatformPaymentTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const TENANT_SERVER_KEY = 'SB-Mid-server-demo-nusantara-group';
+    private const TENANT_SERVER_KEY = 'SB-Mid-server-demo-rusunawa-sejahtera';
 
     /**
      * Seed demo data and configure Midtrans endpoints before each test.
@@ -90,14 +91,14 @@ class DualModePlatformPaymentTest extends TestCase
                 ], 200),
         ]);
 
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
         $orderCreator = app(OrderCreationService::class);
         $generator = app(MidtransPaymentGeneratorService::class);
 
-        $snapOrder = $orderCreator->createOrder($nusantara, $branch, OrderChannel::Invoice, [
+        $snapOrder = $orderCreator->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
             ['product_variant_id' => $variant->getKey(), 'qty' => '1.00'],
         ]);
         $snapPayment = $generator->generateSnapPayment($snapOrder);
@@ -105,7 +106,7 @@ class DualModePlatformPaymentTest extends TestCase
         $this->assertSame('snap', $snapPayment->payment_channel);
         $this->assertSame('0.0000', $snapPayment->platform_fee_amount);
 
-        $qrisOrder = $orderCreator->createOrder($nusantara, $branch, OrderChannel::Web, [
+        $qrisOrder = $orderCreator->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
             ['product_variant_id' => $variant->getKey(), 'qty' => '1.00'],
         ]);
         $qrisPayment = $generator->generateQrisPayment($qrisOrder);
@@ -113,7 +114,7 @@ class DualModePlatformPaymentTest extends TestCase
         $this->assertSame('qris', $qrisPayment->payment_channel);
         $this->assertSame('https://api.sandbox.midtrans.com/v2/qris/QRIS-BYOG-02/qr-code', $qrisPayment->qris_url);
 
-        $vaOrder = $orderCreator->createOrder($nusantara, $branch, OrderChannel::Invoice, [
+        $vaOrder = $orderCreator->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
             ['product_variant_id' => $variant->getKey(), 'qty' => '1.00'],
         ]);
         $vaPayment = $generator->generateVirtualAccountPayment($vaOrder, MidtransCoreChannel::BcaVa);
@@ -123,13 +124,13 @@ class DualModePlatformPaymentTest extends TestCase
         $this->assertSame('bca', $vaPayment->va_bank);
         $this->assertSame('88001122334455', $vaPayment->va_number);
 
-        /** Settle all three orders via /api/webhooks/midtrans/tenant/nusantara-group using TENANT_SERVER_KEY. */
+        /** Settle all three orders via /api/webhooks/midtrans/tenant/rusunawa-sejahtera using TENANT_SERVER_KEY. */
         foreach ([
             [$snapOrder->order_number, number_format((float) $snapOrder->grand_total, 2, '.', ''), 'snap', 'SNAP-BYOG-SETTLED'],
             [$qrisOrder->order_number, number_format((float) $qrisOrder->grand_total, 2, '.', ''), 'qris', 'QRIS-BYOG-02'],
             [$vaOrder->order_number, number_format((float) $vaOrder->grand_total, 2, '.', ''), 'bank_transfer', 'VA-BYOG-03'],
         ] as [$orderNumber, $grossAmount, $paymentType, $transactionId]) {
-            $this->postJson('/api/webhooks/midtrans/tenant/nusantara-group', [
+            $this->postJson('/api/webhooks/midtrans/tenant/rusunawa-sejahtera', [
                 'order_id' => $orderNumber,
                 'status_code' => '200',
                 'gross_amount' => $grossAmount,
@@ -159,11 +160,11 @@ class DualModePlatformPaymentTest extends TestCase
             ], 200),
         ]);
 
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
-        $order = app(OrderCreationService::class)->createOrder($nusantara, $branch, OrderChannel::Invoice, [
+        $order = app(OrderCreationService::class)->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
             ['product_variant_id' => $variant->getKey(), 'qty' => '1.00'],
         ]);
 
@@ -174,8 +175,8 @@ class DualModePlatformPaymentTest extends TestCase
         $this->assertSame('permata', $permataPayment->va_bank);
         $this->assertSame('89001234567890', $permataPayment->va_number);
 
-        /** Restrict Nusantara Group enabled channels to QRIS only and confirm disabled BCA VA Snap channel is blocked. */
-        CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->update([
+        /** Restrict Rusunawa Sejahtera enabled channels to QRIS only and confirm disabled BCA VA Snap channel is blocked. */
+        CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->update([
             'midtrans_enabled_core_channels' => [MidtransCoreChannel::Qris->value],
         ]);
 
@@ -210,18 +211,19 @@ class DualModePlatformPaymentTest extends TestCase
             ], 200),
         ]);
 
-        $enterpriseOwner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $invoiceVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
+        $posVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
-        $order = app(OrderCreationService::class)->createOrder($nusantara, $branch, OrderChannel::Invoice, [
-            ['product_variant_id' => $variant->getKey(), 'qty' => '2.00'],
+        $order = app(OrderCreationService::class)->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
+            ['product_variant_id' => $invoiceVariant->getKey(), 'qty' => '1.00'],
         ]);
 
-        $this->actingAs($enterpriseOwner);
+        $this->actingAs($rusunawaOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         /** OrderResource ViewOrder: generate Direct-to-Channel Snap payments for BYOG tenant without mode selection. */
         Livewire::test(ViewOrder::class, ['record' => $order->getKey()])
@@ -231,8 +233,8 @@ class DualModePlatformPaymentTest extends TestCase
             ])
             ->assertHasNoActionErrors();
 
-        $secondOrder = app(OrderCreationService::class)->createOrder($nusantara, $branch, OrderChannel::Invoice, [
-            ['product_variant_id' => $variant->getKey(), 'qty' => '2.00'],
+        $secondOrder = app(OrderCreationService::class)->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
+            ['product_variant_id' => $invoiceVariant->getKey(), 'qty' => '1.00'],
         ]);
 
         Livewire::test(ViewOrder::class, ['record' => $secondOrder->getKey()])
@@ -253,9 +255,9 @@ class DualModePlatformPaymentTest extends TestCase
 
         /** PosCashierPage: checkout using BNI VA Midtrans and confirm VA panel renders without leaking server_key. */
         Filament::setCurrentPanel(Filament::getPanel('pos'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
         Livewire::test(PosCashierPage::class)
-            ->call('addToCart', $variant->getKey())
+            ->call('addToCart', $posVariant->getKey())
             ->set('paymentMethod', 'bni_va_midtrans')
             ->call('checkout')
             ->assertSet('cart', [])
@@ -265,9 +267,12 @@ class DualModePlatformPaymentTest extends TestCase
 
         $this->flushSession();
 
-        /** Manual-only tenant (Toko Maju) must NOT expose online Midtrans options in PosCashierPage. */
+        /** Manual-only POS tenant must NOT expose online Midtrans options in PosCashierPage. */
         $tokoOwner = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->update([
+            'payment_gateway_mode' => CompanyPaymentGatewayMode::ManualOnly,
+        ]);
 
         $this->actingAs($tokoOwner);
         Filament::setCurrentPanel(Filament::getPanel('pos'));
@@ -293,20 +298,21 @@ class DualModePlatformPaymentTest extends TestCase
             ], 201),
         ]);
 
-        $enterpriseOwner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $posVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
+        $invoiceVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'KMR-TIPE-A')->firstOrFail();
 
-        $this->actingAs($enterpriseOwner);
+        $this->actingAs($rusunawaOwner);
         Filament::setCurrentPanel(Filament::getPanel('pos'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         /** Act 1: Select Mandiri VA Direct-to-Snap on PosCashierPage and checkout. */
         $posComponent = Livewire::test(PosCashierPage::class)
             ->assertSee('Pembayaran Online (Midtrans BYOG)')
             ->assertDontSee(self::TENANT_SERVER_KEY)
-            ->call('addToCart', $variant->getKey())
+            ->call('addToCart', $posVariant->getKey())
             ->call('selectPaymentMethod', 'snap_midtrans:mandiri_va')
             ->call('checkout')
             ->assertDispatched('open-midtrans-snap', snapToken: 'snap-direct-mandiri-01')
@@ -316,11 +322,11 @@ class DualModePlatformPaymentTest extends TestCase
 
         $selectorConfig = $posComponent->get('paymentSelectorConfig');
         $this->assertTrue($selectorConfig['has_online']);
-        $this->assertSame('SB-Mid-client-demo-nusantara-group', $selectorConfig['snap_client_key']);
+        $this->assertSame('SB-Mid-client-demo-rusunawa-sejahtera', $selectorConfig['snap_client_key']);
 
         $posPayment = Payment::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $nusantara->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->where('snap_token', 'snap-direct-mandiri-01')
             ->latest('id')
             ->firstOrFail();
@@ -333,9 +339,9 @@ class DualModePlatformPaymentTest extends TestCase
 
         /** Act 2: Verify OrderResource ViewOrder also supports snap:bca_va Direct-to-Channel Snap. */
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($nusantara, isQuiet: true);
-        $order = app(OrderCreationService::class)->createOrder($nusantara, $branch, OrderChannel::Invoice, [
-            ['product_variant_id' => $variant->getKey(), 'qty' => '1.00'],
+        Filament::setTenant($rusunawa, isQuiet: true);
+        $order = app(OrderCreationService::class)->createOrder($rusunawa, $branch, OrderChannel::Invoice, [
+            ['product_variant_id' => $invoiceVariant->getKey(), 'qty' => '1.00'],
         ]);
 
         Livewire::test(ViewOrder::class, ['record' => $order->getKey()])
@@ -356,12 +362,15 @@ class DualModePlatformPaymentTest extends TestCase
         Http::assertSent(static fn (HttpClientRequest $req): bool => $req->url() === 'https://app.sandbox.midtrans.com/snap/v1/transactions'
             && $req['enabled_payments'] === ['bca_va']);
 
-        /** Act 3: Manual-only tenant (Toko Maju) must not display Midtrans channels or call Midtrans API. */
+        /** Act 3: Manual-only POS tenant must not display Midtrans channels or call Midtrans API. */
         $this->flushSession();
         Http::fake();
 
         $tokoOwner = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
+        CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->update([
+            'payment_gateway_mode' => CompanyPaymentGatewayMode::ManualOnly,
+        ]);
         $tokoVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('sku', 'KOPI-ARB-250')->firstOrFail();
 
         $this->actingAs($tokoOwner);
@@ -395,21 +404,21 @@ class DualModePlatformPaymentTest extends TestCase
             'https://api.sandbox.midtrans.com/v2/*/cancel' => Http::response(['status_code' => '200'], 200),
         ]);
 
-        $enterpriseOwner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
         CompanySetting::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $nusantara->getKey())
+            ->where('company_id', $rusunawa->getKey())
             ->update([
                 'midtrans_expiry_minutes' => 45,
                 'timezone' => 'Asia/Jakarta',
             ]);
 
-        $this->actingAs($enterpriseOwner);
+        $this->actingAs($rusunawaOwner);
         Filament::setCurrentPanel(Filament::getPanel('pos'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         $posComponent = Livewire::test(PosCashierPage::class)
             ->call('addToCart', $variant->getKey())
@@ -420,7 +429,7 @@ class DualModePlatformPaymentTest extends TestCase
             ->assertSee('Buka Ulang Modal Snap')
             ->assertSee('Batalkan Transaksi')
             ->assertSee('data-snap-token="snap-cancel-countdown-01"', false)
-            ->assertSee('data-client-key="SB-Mid-client-demo-nusantara-group"', false)
+            ->assertSee('data-client-key="SB-Mid-client-demo-rusunawa-sejahtera"', false)
             ->assertSee('data-snap-js-url="https://app.sandbox.midtrans.com/snap/snap.js"', false)
             ->assertSee('x-on:click.prevent="reopenFromButton($el)"', false)
             ->assertSee('window.erpMidtransSnap', false)
@@ -485,14 +494,14 @@ class DualModePlatformPaymentTest extends TestCase
             ], 201),
         ]);
 
-        $enterpriseOwner = User::query()->where('email', 'enterprise@test.com')->firstOrFail();
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
+        $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
 
-        $this->actingAs($enterpriseOwner);
+        $this->actingAs($rusunawaOwner);
         Filament::setCurrentPanel(Filament::getPanel('pos'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         $posComponent = Livewire::test(PosCashierPage::class)
             ->call('addToCart', $variant->getKey())
@@ -546,7 +555,7 @@ class DualModePlatformPaymentTest extends TestCase
 
         /** Second order synced directly from OrderResource table & ViewOrder action. */
         $secondOrder = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+            company: $rusunawa,
             branch: $branch,
             channel: OrderChannel::Pos,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
@@ -571,7 +580,7 @@ class DualModePlatformPaymentTest extends TestCase
         app(MidtransPaymentGeneratorService::class)->generateSnapPayment($secondOrder, selectedChannel: MidtransCoreChannel::BcaVa);
 
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($nusantara, isQuiet: true);
+        Filament::setTenant($rusunawa, isQuiet: true);
 
         Livewire::test(ListOrders::class)
             ->assertActionVisible(TestAction::make('syncMidtransStatus')->table($secondOrder))

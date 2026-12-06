@@ -7,7 +7,6 @@ namespace Modules\Platform\Listeners;
 use App\Models\Company;
 use Modules\Platform\Enums\WhatsAppEventType;
 use Modules\Platform\Services\FonnteWhatsAppService;
-use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Events\OrderPaid;
 use Modules\Transaction\Models\Order;
 
@@ -58,17 +57,9 @@ class SendOrderPaidWhatsAppListener
         $formattedTotal = 'Rp '.number_format((float) $order->grand_total, 0, ',', '.');
         $lines = [
             "Halo {$order->contact->name}, terima kasih telah bertransaksi di *{$order->company->name}*.",
-            "No. Order: *{$order->order_number}*",
+            "No. Tagihan: *{$order->order_number}*",
             "Total Dibayar: *{$formattedTotal}* (Lunas)",
         ];
-
-        if (in_array($order->channel, [OrderChannel::Laundry, OrderChannel::Web], true)) {
-            $trackUrl = route('web.laundry.track', [
-                'company' => $order->company->slug,
-                'orderNumber' => $order->order_number,
-            ]);
-            $lines[] = "Pantau status pesanan Anda di: {$trackUrl}";
-        }
 
         $this->whatsAppService->queueMessage(
             company: $order->company,
@@ -80,4 +71,3 @@ class SendOrderPaidWhatsAppListener
         );
     }
 }
-

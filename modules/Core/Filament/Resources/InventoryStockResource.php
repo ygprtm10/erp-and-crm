@@ -56,12 +56,17 @@ class InventoryStockResource extends Resource
     /**
      * The navigation label shown in the tenant sidebar.
      */
-    protected static ?string $navigationLabel = 'Inventory Stocks';
+    protected static ?string $navigationLabel = 'Stok & Inventori';
 
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Inventori';
+    protected static string|UnitEnum|null $navigationGroup = 'Produk & Inventori';
+
+    /**
+     * Sort order inside the Produk & Inventori navigation group.
+     */
+    protected static ?int $navigationSort = 3;
 
     /**
      * Return the required module slug controlling access to inventory management.

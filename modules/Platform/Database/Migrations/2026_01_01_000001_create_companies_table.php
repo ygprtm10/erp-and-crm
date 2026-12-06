@@ -21,7 +21,6 @@ return new class extends Migration
             $table->string('name');
             $table->string('slug')->unique();
             $table->string('custom_domain')->nullable()->unique();
-            $table->string('business_type')->default('general');
             $table->boolean('is_active')->default(true)->index();
             $table->timestamps();
         });

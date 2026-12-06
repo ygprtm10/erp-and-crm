@@ -48,10 +48,10 @@ class TransactionPlugin implements Plugin
                 for: 'Modules\\Transaction\\Filament\\Widgets',
             )
             ->navigationItems([
-                NavigationItem::make('Kasir POS')
-                    ->group('Transaksi & POS')
+                NavigationItem::make('Buka Kasir POS')
+                    ->group('Kasir POS')
                     ->icon(Heroicon::OutlinedComputerDesktop)
-                    ->sort(-1)
+                    ->sort(1)
                     ->visible(static function (): bool {
                         $tenant = Filament::getTenant();
 

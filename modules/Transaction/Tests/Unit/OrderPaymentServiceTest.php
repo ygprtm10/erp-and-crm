@@ -510,14 +510,14 @@ class OrderPaymentServiceTest extends TestCase
             'services.midtrans.client_key' => 'SB-Mid-client-platform',
         ]);
 
-        $nusantara = Company::query()->where('slug', 'nusantara-group')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('sku', 'ENT-GOODS-TMB')->firstOrFail();
-        $stockBefore = InventoryStock::query()->withoutGlobalScope('company')->where('company_id', $nusantara->getKey())->where('product_variant_id', $variant->getKey())->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('sku', 'WRG-GALON-19L')->firstOrFail();
+        $stockBefore = InventoryStock::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->where('product_variant_id', $variant->getKey())->firstOrFail();
         $initialQty = $stockBefore->quantity;
 
         $posOrder = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+            company: $rusunawa,
             branch: $branch,
             channel: OrderChannel::Pos,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '2.00']],
@@ -534,7 +534,7 @@ class OrderPaymentServiceTest extends TestCase
         $pendingPayment = $generator->generateSnapPayment($posOrder, selectedChannel: \Modules\Platform\Enums\MidtransCoreChannel::Qris);
 
         $service = app(OrderPaymentService::class);
-        $tenantAuthHeader = 'Basic '.base64_encode('SB-Mid-server-demo-nusantara-group:');
+        $tenantAuthHeader = 'Basic '.base64_encode('SB-Mid-server-demo-rusunawa-sejahtera:');
         $gross = number_format((float) $posOrder->grand_total, 2, '.', '');
 
         /** Reset Http factory so Case 1 (404) and Case 2 (200 settlement) sequence runs deterministically. */
@@ -581,38 +581,38 @@ class OrderPaymentServiceTest extends TestCase
         $this->assertSame(bcsub((string) $initialQty, '2.00', 2), $stockBefore->refresh()->quantity);
         $this->assertSame(1, Journal::query()->withoutGlobalScope('company')->where('reference_type', Order::class)->where('reference_id', $posOrder->getKey())->count());
 
-        /** Case 4: Non-POS channel (QrOrder) stays Pending order_status when settled so KDS/kitchen flow is preserved. */
-        $qrOrder = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+        /** Case 4: Non-POS channel (Invoice) stays Pending order_status when settled until explicitly completed. */
+        $invoiceOrder = app(OrderCreationService::class)->createOrder(
+            company: $rusunawa,
             branch: $branch,
-            channel: OrderChannel::QrOrder,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
             initialStatus: OrderStatus::Pending,
         );
 
         Http::fake([
             'https://app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'snap-qr-sync-01',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-qr-sync-01',
+                'token' => 'snap-inv-sync-01',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-inv-sync-01',
             ], 201),
-            "https://api.sandbox.midtrans.com/v2/{$qrOrder->order_number}/status" => Http::response([
+            "https://api.sandbox.midtrans.com/v2/{$invoiceOrder->order_number}/status" => Http::response([
                 'status_code' => '200',
-                'transaction_id' => 'MID-QR-SETTLED-02',
-                'order_id' => $qrOrder->order_number,
-                'gross_amount' => number_format((float) $qrOrder->grand_total, 2, '.', ''),
+                'transaction_id' => 'MID-INV-SETTLED-02',
+                'order_id' => $invoiceOrder->order_number,
+                'gross_amount' => number_format((float) $invoiceOrder->grand_total, 2, '.', ''),
                 'payment_type' => 'qris',
                 'transaction_status' => 'settlement',
             ], 200),
         ]);
 
-        $qrPayment = $generator->generateSnapPayment($qrOrder, selectedChannel: \Modules\Platform\Enums\MidtransCoreChannel::Qris);
-        $service->syncPaymentStatusFromMidtrans($qrPayment);
-        $this->assertSame(PaymentStatus::Paid, $qrOrder->refresh()->payment_status);
-        $this->assertSame(OrderStatus::Pending, $qrOrder->order_status);
+        $invoicePayment = $generator->generateSnapPayment($invoiceOrder, selectedChannel: \Modules\Platform\Enums\MidtransCoreChannel::Qris);
+        $service->syncPaymentStatusFromMidtrans($invoicePayment);
+        $this->assertSame(PaymentStatus::Paid, $invoiceOrder->refresh()->payment_status);
+        $this->assertSame(OrderStatus::Pending, $invoiceOrder->order_status);
 
         /** Case 5: Expire response updates payment to Failed, and 401 throws DomainException. */
         $expireOrder = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+            company: $rusunawa,
             branch: $branch,
             channel: OrderChannel::Pos,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
@@ -636,7 +636,7 @@ class OrderPaymentServiceTest extends TestCase
         $this->assertSame(PaymentTransactionStatus::Failed, $failedPayment->status);
 
         $authOrder = app(OrderCreationService::class)->createOrder(
-            company: $nusantara,
+            company: $rusunawa,
             branch: $branch,
             channel: OrderChannel::Pos,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
@@ -669,14 +669,14 @@ class OrderPaymentServiceTest extends TestCase
             'services.midtrans.core_sandbox_url' => 'https://api.sandbox.midtrans.com/v2',
         ]);
 
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
-        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
-        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
 
         $order = app(OrderCreationService::class)->createOrder(
-            company: $gymSehat,
+            company: $rusunawa,
             branch: $branch,
-            channel: OrderChannel::Web,
+            channel: OrderChannel::Invoice,
             items: [['product_variant_id' => $variant->getKey(), 'qty' => '1.00']],
             initialStatus: OrderStatus::Pending,
         );
@@ -698,7 +698,7 @@ class OrderPaymentServiceTest extends TestCase
         $service = app(OrderPaymentService::class);
         $cancelledPayment = $service->cancelPendingMidtransPayment($payment, 'Customer switched method');
 
-        $expectedTenantAuth = 'Basic '.base64_encode('SB-Mid-server-demo-gym-sehat:');
+        $expectedTenantAuth = 'Basic '.base64_encode('SB-Mid-server-demo-rusunawa-sejahtera:');
         $unexpectedPlatformAuth = 'Basic '.base64_encode('SB-Mid-server-platform-forbidden:');
 
         Http::assertSent(static fn (HttpClientRequest $req): bool => $req->url() === "https://api.sandbox.midtrans.com/v2/{$order->order_number}/cancel"

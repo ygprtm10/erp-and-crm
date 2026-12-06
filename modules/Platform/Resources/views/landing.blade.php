@@ -6,9 +6,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta
             name="description"
-            content="Platform SaaS ERP & CRM Modular Multi-Tenant untuk Kasir POS, Akuntansi Double-Entry, HRIS, IoT ESP32, KPI, Membership, Laundry, dan Storefront Publik."
+            content="Platform SaaS Akuntansi, Penagihan, Stok Gudang, dan Kasir POS Multi-Tenant dengan pembayaran langsung Zero Fund Holding (Midtrans BYOG & Transfer Manual)."
         />
-        <title>ERP &amp; CRM Modular SaaS — Satu Platform Operasional Bisnis</title>
+        <title>Software Akuntansi, Penagihan, Stok &amp; POS Multi-Tenant</title>
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
@@ -26,7 +26,7 @@
                 </a>
 
                 <nav class="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
-                    <a href="#modul-domain" class="hover:text-slate-950">9 Domain Fitur</a>
+                    <a href="#modul-domain" class="hover:text-slate-950">Fitur Inti</a>
                     <a href="#paket-harga" class="hover:text-slate-950">Paket Bundle</a>
                     <a href="#modul-addon" class="hover:text-slate-950">Modul Add-On</a>
                 </nav>
@@ -57,12 +57,12 @@
                             Arsitektur Modular Monolith Multi-Tenant
                         </p>
                         <h1 class="mt-3 text-3xl font-bold tracking-tight text-slate-950 sm:text-5xl sm:leading-tight">
-                            Sistem ERP &amp; CRM terintegrasi yang tumbuh sesuai skala usaha Anda.
+                            Software akuntansi, penagihan, stok, dan kasir POS dalam satu tempat.
                         </h1>
                         <p class="mt-5 text-base leading-relaxed text-slate-600 sm:text-lg">
-                            Mulai dari kasir POS, pembukuan double-entry, operasional laundry, keanggotaan gym,
-                            hingga absensi IoT ESP32 dan evaluasi KPI. Aktifkan hanya paket atau modul yang
-                            dibutuhkan hari ini, lalu perluas kapan saja tanpa migrasi data.
+                            Kelola tagihan penjualan dengan portal bayar publik, pembukuan double-entry otomatis,
+                            stok multi-gudang, serta kasir POS layar penuh. Dana pembayaran pelanggan masuk 100%
+                            langsung ke rekening atau akun Midtrans bisnis Anda sendiri.
                         </p>
 
                         <div class="mt-8 flex flex-wrap items-center gap-3">
@@ -117,19 +117,19 @@
                 </div>
             </section>
 
-            <!-- Nine integrated business domains grid -->
+            <!-- Core integrated accounting, billing, inventory, and POS capabilities grid -->
             <section id="modul-domain" class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
                 <div class="max-w-2xl">
                     <h2 class="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-                        9 Domain Operasional Terpadu
+                        4 Pilar Operasional Terpadu
                     </h2>
                     <p class="mt-2 text-sm leading-relaxed text-slate-600 sm:text-base">
-                        Setiap modul terhubung melalui kontrak event lintas domain sehingga transaksi kasir,
-                        stok, akuntansi, absensi, dan payroll selalu sinkron.
+                        Setiap modul terhubung melalui kontrak event lintas domain sehingga tagihan penjualan,
+                        kasir POS, stok gudang, dan jurnal akuntansi selalu sinkron.
                     </p>
                 </div>
 
-                <div class="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                <div class="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
                     @foreach ($domains as $domain)
                         <article class="rounded-xl border border-slate-200 bg-white p-6">
                             <p class="text-xs font-semibold tracking-wider text-blue-700">

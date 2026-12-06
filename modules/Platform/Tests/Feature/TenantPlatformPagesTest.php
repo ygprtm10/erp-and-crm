@@ -38,20 +38,20 @@ class TenantPlatformPagesTest extends TestCase
      */
     public function test_tenant_pages_and_bank_account_resource_enforce_cross_tenant_isolation(): void
     {
-        /** Arrange seeded demo tenants (Toko Maju = manual_only, Gym Sehat = own_midtrans). */
+        /** Arrange seeded demo tenants (Toko Maju = own_midtrans, CV Mandiri Jasa = manual_only). */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
-        $owner2 = User::query()->where('email', 'owner2@test.com')->firstOrFail();
+        $jasaOwner = User::query()->where('email', 'jasa@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
 
-        $gymBankAccount = CompanyBankAccount::query()
+        $jasaBankAccount = CompanyBankAccount::query()
             ->withoutGlobalScope('company')
-            ->where('company_id', $gymSehat->getKey())
+            ->where('company_id', $cvMandiri->getKey())
             ->firstOrFail();
 
-        /** Act and assert owner1 accesses Toko Maju pages cleanly and cannot access Gym Sehat URLs. */
+        /** Act and assert owner1 accesses Toko Maju pages cleanly and cannot access CV Mandiri Jasa URLs. */
         $this->actingAs($owner1);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($tokoMaju, isQuiet: true);
@@ -59,26 +59,26 @@ class TenantPlatformPagesTest extends TestCase
         $this->get(CompanySettingsPage::getUrl(['tenant' => $tokoMaju]))->assertOk();
         $this->get(ActiveModulesPage::getUrl(['tenant' => $tokoMaju]))
             ->assertOk()
-            ->assertSee('Point of Sale (POS)')
-            ->assertSee('Accounting & Double-Entry');
+            ->assertSee('Kasir POS')
+            ->assertSee('Akuntansi & Laporan Keuangan');
         $this->get(TenantBankAccountResource::getUrl('index', ['tenant' => $tokoMaju]))->assertOk();
         $this->get(TenantBankAccountResource::getUrl('create', ['tenant' => $tokoMaju]))->assertOk();
 
-        /** Assert owner1 is blocked from accessing Gym Sehat routes or editing Gym Sehat's manual payment method. */
-        $this->get('/app/'.$gymSehat->slug.'/company-settings-page')->assertNotFound();
-        $this->get('/app/'.$tokoMaju->slug.'/tenant-bank-accounts/'.$gymBankAccount->getKey().'/edit')->assertNotFound();
+        /** Assert owner1 is blocked from accessing CV Mandiri Jasa routes or editing CV Mandiri Jasa's manual payment method. */
+        $this->get('/app/'.$cvMandiri->slug.'/company-settings-page')->assertNotFound();
+        $this->get('/app/'.$tokoMaju->slug.'/tenant-bank-accounts/'.$jasaBankAccount->getKey().'/edit')->assertNotFound();
 
         $this->flushSession();
 
-        /** Assert owner2 accesses Gym Sehat settings/modules/manual payment methods cleanly. */
-        $this->actingAs($owner2);
-        Filament::setTenant($gymSehat, isQuiet: true);
+        /** Assert jasaOwner accesses CV Mandiri Jasa settings/modules/manual payment methods cleanly. */
+        $this->actingAs($jasaOwner);
+        Filament::setTenant($cvMandiri, isQuiet: true);
 
-        $this->get(CompanySettingsPage::getUrl(['tenant' => $gymSehat]))->assertOk();
-        $this->get(ActiveModulesPage::getUrl(['tenant' => $gymSehat]))
+        $this->get(CompanySettingsPage::getUrl(['tenant' => $cvMandiri]))->assertOk();
+        $this->get(ActiveModulesPage::getUrl(['tenant' => $cvMandiri]))
             ->assertOk()
-            ->assertSee('Membership & Quota');
-        $this->get(TenantBankAccountResource::getUrl('index', ['tenant' => $gymSehat]))->assertOk();
+            ->assertSee('Inventori & Stok Gudang');
+        $this->get(TenantBankAccountResource::getUrl('index', ['tenant' => $cvMandiri]))->assertOk();
     }
 
     /**
@@ -91,7 +91,7 @@ class TenantPlatformPagesTest extends TestCase
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
         $this->actingAs($owner1);
         Filament::setCurrentPanel(Filament::getPanel('app'));
@@ -119,17 +119,17 @@ class TenantPlatformPagesTest extends TestCase
             ->assertHasNoFormErrors();
 
         $tokoSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->firstOrFail();
-        $gymSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $gymSehat->getKey())->firstOrFail();
+        $rusunSettings = CompanySetting::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
 
-        /** Assert Toko Maju updated while Gym Sehat remained completely isolated. */
+        /** Assert Toko Maju updated while Rusunawa Sejahtera remained completely isolated. */
         $this->assertSame('SGD', $tokoSettings->currency);
         $this->assertSame('MAJU-', $tokoSettings->invoice_prefix);
         $this->assertSame(PaymentGatewayMode::OwnMidtrans, $tokoSettings->payment_gateway_mode);
         $this->assertSame(['qris', 'mandiri_va'], $tokoSettings->midtrans_enabled_core_channels);
         $this->assertSame('Mid-server-toko-maju', $tokoSettings->midtrans_server_key);
 
-        $this->assertSame('IDR', $gymSettings->currency);
-        $this->assertSame('DEMO-GYM-M01', $gymSettings->midtrans_merchant_id);
+        $this->assertSame('IDR', $rusunSettings->currency);
+        $this->assertSame('DEMO-RUSUN-M01', $rusunSettings->midtrans_merchant_id);
     }
 
     /**
@@ -137,12 +137,12 @@ class TenantPlatformPagesTest extends TestCase
      */
     public function test_bank_account_resource_table_displays_only_active_tenant_records(): void
     {
-        /** Arrange manual payment methods for both Toko Maju and Gym Sehat. */
+        /** Arrange manual payment methods for both Toko Maju and Rusunawa Sejahtera. */
         $this->seed(DatabaseSeeder::class);
 
         $owner1 = User::query()->where('email', 'owner@test.com')->firstOrFail();
         $tokoMaju = Company::query()->where('slug', 'toko-maju')->firstOrFail();
-        $gymSehat = Company::query()->where('slug', 'gym-sehat')->firstOrFail();
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
 
         $tokoAccount = CompanyBankAccount::query()->withoutGlobalScope('company')->create([
             'company_id' => $tokoMaju->getKey(),
@@ -153,13 +153,13 @@ class TenantPlatformPagesTest extends TestCase
             'account_holder' => 'Toko Maju Owner',
         ]);
 
-        $gymAccount = CompanyBankAccount::query()->withoutGlobalScope('company')->create([
-            'company_id' => $gymSehat->getKey(),
+        $rusunAccount = CompanyBankAccount::query()->withoutGlobalScope('company')->create([
+            'company_id' => $rusunawa->getKey(),
             'type' => ManualPaymentMethodType::BankTransfer,
-            'label' => 'BNI Gym',
+            'label' => 'BNI Rusunawa',
             'bank_name' => 'BNI',
             'account_number' => '888000999',
-            'account_holder' => 'Gym Sehat Owner',
+            'account_holder' => 'Rusunawa Sejahtera Owner',
         ]);
 
         $this->actingAs($owner1);
@@ -169,7 +169,7 @@ class TenantPlatformPagesTest extends TestCase
         /** Assert Livewire table lists only Toko Maju's manual payment method. */
         Livewire::test(ListTenantBankAccounts::class)
             ->assertCanSeeTableRecords([$tokoAccount])
-            ->assertCanNotSeeTableRecords([$gymAccount]);
+            ->assertCanNotSeeTableRecords([$rusunAccount]);
     }
 
     /**

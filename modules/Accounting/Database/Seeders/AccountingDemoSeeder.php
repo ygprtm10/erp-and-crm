@@ -17,7 +17,7 @@ use Modules\Core\Models\Product;
 use Modules\Platform\Models\CompanyBankAccount;
 
 /**
- * Idempotently seeds default COA, product account links, opening capital journal, and sample expense for all accounting-enabled companies.
+ * Idempotently seeds default COA, product account links, opening capital journal, and realistic expenses for accounting-enabled companies.
  */
 class AccountingDemoSeeder extends Seeder
 {
@@ -46,7 +46,7 @@ class AccountingDemoSeeder extends Seeder
     }
 
     /**
-     * Provision standard COA, product accounting links, opening equity journal, and one paid utility expense for one tenant.
+     * Provision standard COA, product accounting links, opening equity journal, and paid operational expenses for one tenant.
      */
     private function seedCompanyAccounting(
         Company $company,
@@ -109,19 +109,19 @@ class AccountingDemoSeeder extends Seeder
             $journalPostingService->createAndPostJournal(
                 company: $company,
                 journalDate: now()->startOfMonth()->toDateString(),
-                description: "Opening capital deposit for {$company->name}",
+                description: "Modal awal {$company->name}",
                 items: [
                     [
                         'account_id' => $bankAccount->getKey(),
                         'debit' => '25000000.0000',
                         'credit' => '0.0000',
-                        'memo' => 'Initial capital deposited to Bank',
+                        'memo' => 'Setoran modal awal ke Bank',
                     ],
                     [
                         'account_id' => $equityAccount->getKey(),
                         'debit' => '0.0000',
                         'credit' => '25000000.0000',
-                        'memo' => 'Owner capital equity',
+                        'memo' => 'Modal pemilik usaha',
                     ],
                 ],
                 branch: $mainBranch,
@@ -129,25 +129,77 @@ class AccountingDemoSeeder extends Seeder
             );
         }
 
-        /** Create and settle one operational expense once so ExpensePaid posts automatically. */
-        $seedExpenseExists = Expense::query()
-            ->withoutGlobalScope('company')
-            ->where('company_id', $companyId)
-            ->where('expense_number', 'EXP-SEED-001')
-            ->exists();
-
-        if (! $seedExpenseExists) {
-            $expense = $expenseService->recordExpense(
+        if ($company->slug === 'rusunawa-sejahtera') {
+            $this->seedExpenseOnce(
                 company: $company,
+                expenseService: $expenseService,
                 expenseAccount: $operationalExpenseAccount,
-                amount: '500000.0000',
-                expenseDate: now()->toDateString(),
+                paymentAccount: $bankAccount,
                 branch: $mainBranch,
-                notes: "Monthly operational utility for {$company->name}",
-                expenseNumber: 'EXP-SEED-001',
+                expenseNumber: 'EXP-RSN-001',
+                amount: '1250000.0000',
+                notes: 'Biaya Listrik Rusun',
             );
 
-            $expenseService->payExpense($expense, $cashAccount);
+            $this->seedExpenseOnce(
+                company: $company,
+                expenseService: $expenseService,
+                expenseAccount: $operationalExpenseAccount,
+                paymentAccount: $cashAccount,
+                branch: $mainBranch,
+                expenseNumber: 'EXP-RSN-002',
+                amount: '285000.0000',
+                notes: 'Pembelian Deterjen',
+            );
+
+            return;
         }
+
+        $this->seedExpenseOnce(
+            company: $company,
+            expenseService: $expenseService,
+            expenseAccount: $operationalExpenseAccount,
+            paymentAccount: $cashAccount,
+            branch: $mainBranch,
+            expenseNumber: 'EXP-SEED-001',
+            amount: '500000.0000',
+            notes: "Biaya operasional bulanan {$company->name}",
+        );
+    }
+
+    /**
+     * Record and settle a seeded operational expense idempotently so ExpensePaid posts its journal once.
+     */
+    private function seedExpenseOnce(
+        Company $company,
+        ExpenseService $expenseService,
+        Account $expenseAccount,
+        Account $paymentAccount,
+        ?Branch $branch,
+        string $expenseNumber,
+        string $amount,
+        string $notes,
+    ): void {
+        $exists = Expense::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->where('expense_number', $expenseNumber)
+            ->exists();
+
+        if ($exists) {
+            return;
+        }
+
+        $expense = $expenseService->recordExpense(
+            company: $company,
+            expenseAccount: $expenseAccount,
+            amount: $amount,
+            expenseDate: now()->toDateString(),
+            branch: $branch,
+            notes: $notes,
+            expenseNumber: $expenseNumber,
+        );
+
+        $expenseService->payExpense($expense, $paymentAccount);
     }
 }

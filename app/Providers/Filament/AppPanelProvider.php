@@ -23,16 +23,11 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Modules\Accounting\Filament\AccountingPlugin;
 use Modules\Core\Filament\CorePlugin;
-use Modules\Hris\Filament\HrisPlugin;
-use Modules\Iot\Filament\IotPlugin;
-use Modules\Kpi\Filament\KpiPlugin;
-use Modules\Membership\Filament\MembershipPlugin;
 use Modules\Platform\Filament\PlatformTenantPlugin;
 use Modules\Transaction\Filament\TransactionPlugin;
-use Modules\Web\Filament\WebPlugin;
 
 /**
- * Configures the multi-tenant Filament 5 application panel at /app/{company:slug}.
+ * Configures the multi-tenant Kledo-aligned Filament 5 application panel at /app/{company:slug}.
  */
 class AppPanelProvider extends PanelProvider
 {
@@ -51,20 +46,13 @@ class AppPanelProvider extends PanelProvider
                 'primary' => Color::Blue,
             ])
             ->navigationGroups([
-                NavigationGroup::make('Master Data'),
-                NavigationGroup::make('CRM'),
-                NavigationGroup::make('Inventori'),
-                NavigationGroup::make('Transaksi & POS'),
-                NavigationGroup::make('Transaksi & Tagihan'),
-                NavigationGroup::make('Akuntansi'),
-                NavigationGroup::make('Membership'),
-                NavigationGroup::make('Operasional Laundry'),
-                NavigationGroup::make('Web & Katalog'),
-                NavigationGroup::make('HRIS & Payroll'),
-                NavigationGroup::make('IoT Absensi'),
-                NavigationGroup::make('KPI Karyawan'),
-                NavigationGroup::make('Billing'),
-                NavigationGroup::make('Settings'),
+                NavigationGroup::make('Penjualan'),
+                NavigationGroup::make('Kasir POS'),
+                NavigationGroup::make('Biaya'),
+                NavigationGroup::make('Produk & Inventori'),
+                NavigationGroup::make('Kontak'),
+                NavigationGroup::make('Akuntansi & Laporan'),
+                NavigationGroup::make('Langganan & Pengaturan'),
             ])
             ->viteTheme('resources/css/filament/app/theme.css')
             ->discoverResources(
@@ -90,11 +78,6 @@ class AppPanelProvider extends PanelProvider
                 CorePlugin::make(),
                 AccountingPlugin::make(),
                 TransactionPlugin::make(),
-                HrisPlugin::make(),
-                IotPlugin::make(),
-                KpiPlugin::make(),
-                MembershipPlugin::make(),
-                WebPlugin::make(),
             ])
             ->middleware([
                 EncryptCookies::class,

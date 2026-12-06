@@ -61,12 +61,12 @@ class TenantBankAccountResource extends Resource
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Settings';
+    protected static string|UnitEnum|null $navigationGroup = 'Langganan & Pengaturan';
 
     /**
-     * Sort order inside the Settings navigation group.
+     * Sort order inside the Langganan & Pengaturan navigation group.
      */
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
 
     /**
      * Define the create/edit form schema for tenant manual payment receiving methods.

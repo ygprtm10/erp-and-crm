@@ -54,12 +54,12 @@ class PosShiftResource extends Resource
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Transaksi & POS';
+    protected static string|UnitEnum|null $navigationGroup = 'Kasir POS';
 
     /**
-     * Sort order inside the Transaksi & POS navigation group.
+     * Sort order inside the Kasir POS navigation group.
      */
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 2;
 
     /**
      * Return the required module slug controlling access to this resource.

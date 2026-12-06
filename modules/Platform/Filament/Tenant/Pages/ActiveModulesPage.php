@@ -49,17 +49,22 @@ class ActiveModulesPage extends Page
     /**
      * The navigation label shown in the tenant sidebar.
      */
-    protected static ?string $navigationLabel = 'Active Modules';
+    protected static ?string $navigationLabel = 'Paket & Modul Aktif';
 
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Billing';
+    protected static string|UnitEnum|null $navigationGroup = 'Langganan & Pengaturan';
+
+    /**
+     * Sort order inside the Langganan & Pengaturan navigation group.
+     */
+    protected static ?int $navigationSort = 1;
 
     /**
      * The page title displayed in the header.
      */
-    protected static ?string $title = 'Active Modules & Add-Ons';
+    protected static ?string $title = 'Paket & Modul Aktif';
 
     /**
      * Holds pre-formatted summary and dual-mode payment instructions for the active checkout invoice.

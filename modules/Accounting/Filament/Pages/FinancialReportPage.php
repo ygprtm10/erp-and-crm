@@ -56,22 +56,22 @@ class FinancialReportPage extends Page
     /**
      * The navigation label shown in the tenant sidebar.
      */
-    protected static ?string $navigationLabel = 'Financial Reports';
+    protected static ?string $navigationLabel = 'Laporan Keuangan';
 
     /**
      * The navigation group in the tenant sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Akuntansi';
+    protected static string|UnitEnum|null $navigationGroup = 'Akuntansi & Laporan';
 
     /**
-     * Sort order inside the Akuntansi navigation group.
+     * Sort order inside the Akuntansi & Laporan navigation group.
      */
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 3;
 
     /**
      * The page title displayed in the header.
      */
-    protected static ?string $title = 'Financial Reports';
+    protected static ?string $title = 'Laporan Keuangan';
 
     /**
      * Return the required module slug controlling access to this page.

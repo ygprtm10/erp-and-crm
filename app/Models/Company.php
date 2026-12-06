@@ -20,26 +20,7 @@ use Modules\Core\Models\Contact;
 use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\Product;
 use Modules\Core\Models\Voucher;
-use Modules\Hris\Models\Attendance;
-use Modules\Hris\Models\Department;
-use Modules\Hris\Models\Employee;
-use Modules\Hris\Models\LeaveRequest;
-use Modules\Hris\Models\PayrollRun;
-use Modules\Hris\Models\Payslip;
-use Modules\Hris\Models\Position;
-use Modules\Hris\Models\WorkShift;
-use Modules\Iot\Models\IotAttendanceLog;
-use Modules\Iot\Models\IotDevice;
-use Modules\Kpi\Models\KpiBonusTier;
-use Modules\Kpi\Models\KpiEvaluation;
-use Modules\Kpi\Models\KpiIndicator;
-use Modules\Kpi\Models\KpiPeriod;
-use Modules\Membership\Models\MemberCheckIn;
-use Modules\Membership\Models\MemberSubscription;
-use Modules\Membership\Models\MembershipFreezeLog;
-use Modules\Membership\Models\MembershipPlan;
 use Modules\Platform\Database\Factories\CompanyFactory;
-use Modules\Platform\Enums\BusinessType;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Models\CompanyBankAccount;
 use Modules\Platform\Models\CompanyModule;
@@ -50,10 +31,6 @@ use Modules\Platform\Models\WhatsAppNotificationLog;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\Payment;
 use Modules\Transaction\Models\PosShift;
-use Modules\Transaction\Models\PosTable;
-use Modules\Web\Models\LaundryStageTemplate;
-use Modules\Web\Models\WebBanner;
-use Modules\Web\Models\WebSite;
 
 /**
  * Represents a tenant organization within the multi-tenant SaaS application.
@@ -62,7 +39,6 @@ use Modules\Web\Models\WebSite;
  * @property string $name
  * @property string $slug
  * @property string|null $custom_domain
- * @property BusinessType $business_type
  * @property bool $is_active
  */
 class Company extends Model implements HasName
@@ -79,7 +55,6 @@ class Company extends Model implements HasName
         'name',
         'slug',
         'custom_domain',
-        'business_type',
         'is_active',
     ];
 
@@ -99,7 +74,6 @@ class Company extends Model implements HasName
     protected function casts(): array
     {
         return [
-            'business_type' => BusinessType::class,
             'is_active' => 'boolean',
         ];
     }
@@ -236,14 +210,6 @@ class Company extends Model implements HasName
     }
 
     /**
-     * Define POS tables belonging to this company.
-     */
-    public function posTables(): HasMany
-    {
-        return $this->hasMany(PosTable::class);
-    }
-
-    /**
      * Define cashier shifts belonging to this company.
      */
     public function posShifts(): HasMany
@@ -265,174 +231,6 @@ class Company extends Model implements HasName
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
-    }
-
-    /**
-     * Define HRIS departments belonging to this company.
-     */
-    public function departments(): HasMany
-    {
-        return $this->hasMany(Department::class);
-    }
-
-    /**
-     * Define HRIS job positions belonging to this company.
-     */
-    public function positions(): HasMany
-    {
-        return $this->hasMany(Position::class);
-    }
-
-    /**
-     * Define HRIS work shifts belonging to this company.
-     */
-    public function workShifts(): HasMany
-    {
-        return $this->hasMany(WorkShift::class);
-    }
-
-    /**
-     * Define HRIS employees belonging to this company.
-     */
-    public function employees(): HasMany
-    {
-        return $this->hasMany(Employee::class);
-    }
-
-    /**
-     * Define HRIS attendance records belonging to this company.
-     */
-    public function attendances(): HasMany
-    {
-        return $this->hasMany(Attendance::class);
-    }
-
-    /**
-     * Define HRIS leave requests belonging to this company.
-     */
-    public function leaveRequests(): HasMany
-    {
-        return $this->hasMany(LeaveRequest::class);
-    }
-
-    /**
-     * Define HRIS monthly payroll runs belonging to this company.
-     */
-    public function payrollRuns(): HasMany
-    {
-        return $this->hasMany(PayrollRun::class);
-    }
-
-    /**
-     * Define HRIS employee payslips belonging to this company.
-     */
-    public function payslips(): HasMany
-    {
-        return $this->hasMany(Payslip::class);
-    }
-
-    /**
-     * Define IoT ESP32 devices belonging to this company.
-     */
-    public function iotDevices(): HasMany
-    {
-        return $this->hasMany(IotDevice::class);
-    }
-
-    /**
-     * Define IoT attendance scan logs belonging to this company.
-     */
-    public function iotAttendanceLogs(): HasMany
-    {
-        return $this->hasMany(IotAttendanceLog::class);
-    }
-
-    /**
-     * Define KPI indicator definitions belonging to this company.
-     */
-    public function kpiIndicators(): HasMany
-    {
-        return $this->hasMany(KpiIndicator::class);
-    }
-
-    /**
-     * Define KPI evaluation periods belonging to this company.
-     */
-    public function kpiPeriods(): HasMany
-    {
-        return $this->hasMany(KpiPeriod::class);
-    }
-
-    /**
-     * Define KPI bonus tiers belonging to this company.
-     */
-    public function kpiBonusTiers(): HasMany
-    {
-        return $this->hasMany(KpiBonusTier::class);
-    }
-
-    /**
-     * Define employee KPI evaluations belonging to this company.
-     */
-    public function kpiEvaluations(): HasMany
-    {
-        return $this->hasMany(KpiEvaluation::class);
-    }
-
-    /**
-     * Define membership plans belonging to this company.
-     */
-    public function membershipPlans(): HasMany
-    {
-        return $this->hasMany(MembershipPlan::class);
-    }
-
-    /**
-     * Define member subscriptions belonging to this company.
-     */
-    public function memberSubscriptions(): HasMany
-    {
-        return $this->hasMany(MemberSubscription::class);
-    }
-
-    /**
-     * Define membership freeze logs belonging to this company.
-     */
-    public function membershipFreezeLogs(): HasMany
-    {
-        return $this->hasMany(MembershipFreezeLog::class);
-    }
-
-    /**
-     * Define member check-in records belonging to this company.
-     */
-    public function memberCheckIns(): HasMany
-    {
-        return $this->hasMany(MemberCheckIn::class);
-    }
-
-    /**
-     * Define the public storefront configuration belonging to this company.
-     */
-    public function webSite(): HasOne
-    {
-        return $this->hasOne(WebSite::class);
-    }
-
-    /**
-     * Define promotional storefront banners belonging to this company.
-     */
-    public function webBanners(): HasMany
-    {
-        return $this->hasMany(WebBanner::class);
-    }
-
-    /**
-     * Define customizable laundry stage templates belonging to this company.
-     */
-    public function laundryStageTemplates(): HasMany
-    {
-        return $this->hasMany(LaundryStageTemplate::class);
     }
 
     /**

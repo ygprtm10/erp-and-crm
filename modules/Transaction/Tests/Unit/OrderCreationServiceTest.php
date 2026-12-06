@@ -38,8 +38,8 @@ class OrderCreationServiceTest extends TestCase
      */
     public function test_creates_order_with_decimal_qty_product_discount_voucher_and_tax(): void
     {
-        /** Arrange a laundry company with 10% tax, a discounted kilo variant, and a fixed voucher. */
-        $company = Company::factory()->create(['business_type' => 'laundry']);
+        /** Arrange a company with 10% tax, a discounted decimal-kg service variant, and a fixed voucher. */
+        $company = Company::factory()->create();
         CompanySetting::query()->withoutGlobalScope('company')->create([
             'company_id' => $company->getKey(),
             'currency' => 'IDR',
@@ -49,12 +49,12 @@ class OrderCreationServiceTest extends TestCase
         $branch = Branch::query()->withoutGlobalScope('company')->create([
             'company_id' => $company->getKey(),
             'code' => 'MAIN',
-            'name' => 'Laundry Pusat',
+            'name' => 'Cabang Utama',
             'is_main' => true,
         ]);
         $category = Category::query()->withoutGlobalScope('company')->create([
             'company_id' => $company->getKey(),
-            'name' => 'Laundry Kiloan',
+            'name' => 'Jasa Kiloan',
             'type' => CategoryType::Service,
         ]);
         $product = Product::query()->withoutGlobalScope('company')->create([
@@ -69,7 +69,7 @@ class OrderCreationServiceTest extends TestCase
             'company_id' => $company->getKey(),
             'product_id' => $product->getKey(),
             'name' => 'Reguler',
-            'sku' => 'LND-REG',
+            'sku' => 'SVC-KG-REG',
             'unit' => ProductUnit::Kg,
             'cost_price' => '2500.0000',
             'selling_price' => '10000.0000',
@@ -95,11 +95,11 @@ class OrderCreationServiceTest extends TestCase
             'used_count' => 0,
         ]);
 
-        /** Act by creating a 3.45 kg laundry order. */
+        /** Act by creating a 3.45 kg invoice order. */
         $order = app(OrderCreationService::class)->createOrder(
             company: $company,
             branch: $branch,
-            channel: OrderChannel::Laundry,
+            channel: OrderChannel::Invoice,
             items: [
                 [
                     'product_variant_id' => $variant->getKey(),
@@ -108,7 +108,6 @@ class OrderCreationServiceTest extends TestCase
                 ],
             ],
             voucherCode: 'cuci5k',
-            rackLocation: 'RAK-A1',
         );
 
         /**
@@ -125,7 +124,6 @@ class OrderCreationServiceTest extends TestCase
         $this->assertSame('8450.0000', $order->discount_total);
         $this->assertSame('2605.0000', $order->tax_total);
         $this->assertSame('28655.0000', $order->grand_total);
-        $this->assertSame('RAK-A1', $order->rack_location);
 
         $item = $order->items->firstOrFail();
         $this->assertSame('3.45', $item->qty);
