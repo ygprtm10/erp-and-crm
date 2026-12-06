@@ -14,6 +14,7 @@ use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\JournalPostingService;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Product;
+use Modules\Core\Models\Tag;
 use Modules\Platform\Models\CompanyBankAccount;
 
 /**
@@ -139,6 +140,7 @@ class AccountingDemoSeeder extends Seeder
                 expenseNumber: 'EXP-RSN-001',
                 amount: '1250000.0000',
                 notes: 'Biaya Listrik Rusun',
+                tagSlugs: ['sewa-kamar'],
             );
 
             $this->seedExpenseOnce(
@@ -150,10 +152,17 @@ class AccountingDemoSeeder extends Seeder
                 expenseNumber: 'EXP-RSN-002',
                 amount: '285000.0000',
                 notes: 'Pembelian Deterjen',
+                tagSlugs: ['laundry'],
             );
 
             return;
         }
+
+        $defaultTagSlugs = match ($company->slug) {
+            'toko-maju' => ['retail'],
+            'cv-mandiri-jasa' => ['jasa'],
+            default => [],
+        };
 
         $this->seedExpenseOnce(
             company: $company,
@@ -164,11 +173,14 @@ class AccountingDemoSeeder extends Seeder
             expenseNumber: 'EXP-SEED-001',
             amount: '500000.0000',
             notes: "Biaya operasional bulanan {$company->name}",
+            tagSlugs: $defaultTagSlugs,
         );
     }
 
     /**
-     * Record and settle a seeded operational expense idempotently so ExpensePaid posts its journal once.
+     * Record and settle a seeded operational expense idempotently so ExpensePaid posts its tagged journal once.
+     *
+     * @param  list<string>  $tagSlugs
      */
     private function seedExpenseOnce(
         Company $company,
@@ -179,6 +191,7 @@ class AccountingDemoSeeder extends Seeder
         string $expenseNumber,
         string $amount,
         string $notes,
+        array $tagSlugs = [],
     ): void {
         $exists = Expense::query()
             ->withoutGlobalScope('company')
@@ -190,6 +203,16 @@ class AccountingDemoSeeder extends Seeder
             return;
         }
 
+        $tagIds = $tagSlugs !== []
+            ? Tag::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->whereIn('slug', $tagSlugs)
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all()
+            : [];
+
         $expense = $expenseService->recordExpense(
             company: $company,
             expenseAccount: $expenseAccount,
@@ -198,6 +221,7 @@ class AccountingDemoSeeder extends Seeder
             branch: $branch,
             notes: $notes,
             expenseNumber: $expenseNumber,
+            tagIds: $tagIds,
         );
 
         $expenseService->payExpense($expense, $paymentAccount);

@@ -36,6 +36,7 @@ use Modules\Accounting\Filament\Resources\ExpenseResource\Pages\ListExpenses;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Expense;
 use Modules\Accounting\Services\ExpenseService;
+use Modules\Core\Support\TagFormHelper;
 use UnitEnum;
 
 /**
@@ -76,6 +77,14 @@ class ExpenseResource extends Resource
     public static function requiredModuleSlug(): string
     {
         return 'accounting';
+    }
+
+    /**
+     * Eager load relations including tags to prevent N+1 queries on table rendering.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->with(['expenseAccount', 'paymentAccount', 'contact', 'tags']);
     }
 
     /**
@@ -153,6 +162,7 @@ class ExpenseResource extends Resource
                             ->default(now()),
                         DatePicker::make('due_date')
                             ->nullable(),
+                        TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi'),
                         FileUpload::make('receipt_path')
                             ->label('Receipt / Proof')
                             ->directory('expense-receipts')
@@ -186,6 +196,7 @@ class ExpenseResource extends Resource
                 TextColumn::make('contact.name')
                     ->label('Vendor')
                     ->placeholder('-'),
+                TagFormHelper::makeTagsColumn(),
                 TextColumn::make('amount')
                     ->money('IDR')
                     ->sortable(),
@@ -203,6 +214,7 @@ class ExpenseResource extends Resource
                         ExpenseStatus::Unpaid->value => 'Unpaid',
                         ExpenseStatus::Paid->value => 'Paid',
                     ]),
+                TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
                 Action::make('markAsPaid')
@@ -251,6 +263,37 @@ class ExpenseResource extends Resource
                                 ->success()
                                 ->send();
                         } catch (DomainException|InvalidArgumentException $exception) {
+                            Notification::make()
+                                ->title($exception->getMessage())
+                                ->danger()
+                                ->send();
+
+                            $action->halt();
+                        }
+                    }),
+                Action::make('updateTags')
+                    ->label('Ubah Tag / Divisi')
+                    ->icon(Heroicon::OutlinedTag)
+                    ->color('gray')
+                    ->modalHeading(static fn (Expense $record): string => 'Ubah Tag / Divisi • '.$record->expense_number)
+                    ->modalSubmitActionLabel('Simpan Tag')
+                    ->schema([
+                        TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi')
+                            ->default(static fn (Expense $record): array => $record->tags()
+                                ->withoutGlobalScope('company')
+                                ->pluck('tags.id')
+                                ->map(static fn (mixed $id): int => (int) $id)
+                                ->all()),
+                    ])
+                    ->action(function (Expense $record, array $data, Action $action): void {
+                        try {
+                            $record->syncCompanyTags((array) ($data['tag_ids'] ?? []));
+
+                            Notification::make()
+                                ->title('Tag / Divisi biaya dan jurnal terkait berhasil diperbarui.')
+                                ->success()
+                                ->send();
+                        } catch (InvalidArgumentException|DomainException $exception) {
                             Notification::make()
                                 ->title($exception->getMessage())
                                 ->danger()

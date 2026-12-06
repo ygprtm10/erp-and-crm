@@ -6,6 +6,8 @@ namespace Modules\Platform\Models;
 
 use App\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Core\Models\Tag;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
 
@@ -27,6 +29,7 @@ use Modules\Platform\Enums\PaymentGatewayMode;
  * @property int $midtrans_expiry_minutes
  * @property string|null $fonnte_token
  * @property string $invoice_prefix
+ * @property int|null $default_pos_tag_id
  */
 class CompanySetting extends Model
 {
@@ -86,6 +89,7 @@ class CompanySetting extends Model
         'midtrans_expiry_minutes',
         'fonnte_token',
         'invoice_prefix',
+        'default_pos_tag_id',
     ];
 
     /**
@@ -103,7 +107,16 @@ class CompanySetting extends Model
             'midtrans_enabled_core_channels' => 'array',
             'midtrans_expiry_minutes' => 'integer',
             'fonnte_token' => 'encrypted',
+            'default_pos_tag_id' => 'integer',
         ];
+    }
+
+    /**
+     * Define the optional default Tag / Division pre-selected on the POS Cashier page.
+     */
+    public function defaultPosTag(): BelongsTo
+    {
+        return $this->belongsTo(Tag::class, 'default_pos_tag_id');
     }
 
     /**

@@ -16,8 +16,10 @@ use Modules\Core\Models\Contact;
 use Modules\Core\Models\Product;
 use Modules\Core\Models\ProductVariant;
 use Modules\Core\Models\StockMovement;
+use Modules\Core\Models\Tag;
 use Modules\Core\Models\Voucher;
 use Modules\Core\Services\StockMovementService;
+use Modules\Platform\Models\CompanySetting;
 
 /**
  * Seeds isolated branches, contacts, categories, products, opening stock, and vouchers for the 3 Kledo demo tenants.
@@ -163,6 +165,32 @@ class CoreDemoSeeder extends Seeder
                         'ends_at' => now()->addMonth(),
                     ],
                 );
+        }
+
+        $seededTagsBySlug = [];
+        foreach ($definition['tags'] ?? [] as $tagData) {
+            $tag = Tag::query()
+                ->withoutGlobalScope('company')
+                ->updateOrCreate(
+                    ['company_id' => $companyId, 'slug' => $tagData['slug']],
+                    [
+                        'name' => $tagData['name'],
+                        'color' => $tagData['color'],
+                        'is_active' => true,
+                    ],
+                );
+
+            $seededTagsBySlug[$tag->slug] = $tag;
+        }
+
+        $defaultPosTagSlug = $definition['default_pos_tag_slug'] ?? null;
+        if (is_string($defaultPosTagSlug) && isset($seededTagsBySlug[$defaultPosTagSlug])) {
+            CompanySetting::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $companyId)
+                ->update([
+                    'default_pos_tag_id' => $seededTagsBySlug[$defaultPosTagSlug]->getKey(),
+                ]);
         }
     }
 
@@ -342,6 +370,12 @@ class CoreDemoSeeder extends Seeder
                         'quota' => 100,
                     ],
                 ],
+                'tags' => [
+                    ['name' => 'Warung', 'slug' => 'warung', 'color' => 'success'],
+                    ['name' => 'Sewa Kamar', 'slug' => 'sewa-kamar', 'color' => 'primary'],
+                    ['name' => 'Laundry', 'slug' => 'laundry', 'color' => 'info'],
+                ],
+                'default_pos_tag_slug' => 'warung',
             ],
             'toko-maju' => [
                 'branch' => [
@@ -425,6 +459,10 @@ class CoreDemoSeeder extends Seeder
                         'quota' => 100,
                     ],
                 ],
+                'tags' => [
+                    ['name' => 'Retail', 'slug' => 'retail', 'color' => 'primary'],
+                ],
+                'default_pos_tag_slug' => 'retail',
             ],
             'cv-mandiri-jasa' => [
                 'branch' => [
@@ -512,6 +550,10 @@ class CoreDemoSeeder extends Seeder
                         'min_order_amount' => '500000.0000',
                         'quota' => 50,
                     ],
+                ],
+                'tags' => [
+                    ['name' => 'Jasa', 'slug' => 'jasa', 'color' => 'primary'],
+                    ['name' => 'Pengadaan', 'slug' => 'pengadaan', 'color' => 'info'],
                 ],
             ],
         ];

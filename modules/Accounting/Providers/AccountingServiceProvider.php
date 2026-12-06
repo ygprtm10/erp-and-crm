@@ -10,10 +10,12 @@ use Modules\Accounting\Actions\SeedDefaultAccountsAction;
 use Modules\Accounting\Events\ExpensePaid;
 use Modules\Accounting\Listeners\PostExpenseJournalListener;
 use Modules\Accounting\Listeners\PostOrderRevenueJournalListener;
+use Modules\Accounting\Listeners\SyncRelatedJournalTagsListener;
 use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\FinancialReportExportService;
 use Modules\Accounting\Services\FinancialReportService;
 use Modules\Accounting\Services\JournalPostingService;
+use Modules\Core\Events\ModelTagsSynced;
 use Modules\Transaction\Events\OrderPaid;
 
 /**
@@ -48,5 +50,6 @@ class AccountingServiceProvider extends BaseModuleServiceProvider
     {
         Event::listen(ExpensePaid::class, PostExpenseJournalListener::class);
         Event::listen(OrderPaid::class, PostOrderRevenueJournalListener::class);
+        Event::listen(ModelTagsSynced::class, SyncRelatedJournalTagsListener::class);
     }
 }

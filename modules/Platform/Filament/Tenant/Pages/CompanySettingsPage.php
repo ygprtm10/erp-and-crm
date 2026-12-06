@@ -21,6 +21,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use InvalidArgumentException;
+use Modules\Core\Models\Tag;
 use Modules\Platform\Actions\UpdateCompanySettingsAction;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
@@ -86,6 +87,7 @@ class CompanySettingsPage extends Page
             'tax_rate' => $settings->tax_rate,
             'timezone' => $settings->timezone,
             'invoice_prefix' => $settings->invoice_prefix,
+            'default_pos_tag_id' => $settings->default_pos_tag_id,
             'fonnte_token' => $settings->fonnte_token,
             'payment_gateway_mode' => $settings->payment_gateway_mode->value,
             'midtrans_is_production' => $settings->midtrans_is_production,
@@ -146,6 +148,23 @@ class CompanySettingsPage extends Page
                             ->label('Prefix Nomor Tagihan')
                             ->required()
                             ->maxLength(20),
+                        Select::make('default_pos_tag_id')
+                            ->label('Tag / Divisi Default Kasir POS')
+                            ->placeholder('Tanpa Tag Default')
+                            ->nullable()
+                            ->searchable()
+                            ->preload()
+                            ->helperText('Otomatis dipilih di layar Kasir POS agar transaksi kasir langsung masuk ke divisi laporan Laba Rugi yang tepat.')
+                            ->visible(static function (): bool {
+                                $tenant = Filament::getTenant();
+
+                                return $tenant instanceof Company && $tenant->hasActiveModule('pos');
+                            })
+                            ->options(static fn (): array => Tag::query()
+                                ->where('is_active', true)
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all()),
                     ]),
 
                 Section::make('Integrasi WhatsApp (Fonnte)')

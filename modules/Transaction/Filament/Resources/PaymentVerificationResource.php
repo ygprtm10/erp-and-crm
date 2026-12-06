@@ -74,7 +74,7 @@ class PaymentVerificationResource extends Resource
     /**
      * Sort order inside the Penjualan navigation group.
      */
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 4;
 
     /**
      * Display singular model label in UI headings.

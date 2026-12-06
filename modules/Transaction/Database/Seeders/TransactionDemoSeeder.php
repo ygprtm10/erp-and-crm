@@ -11,18 +11,25 @@ use Modules\Accounting\Models\Account;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
+use Modules\Core\Models\Tag;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentMethod;
 use Modules\Transaction\Enums\PosShiftStatus;
+use Modules\Transaction\Enums\RecurringFrequency;
+use Modules\Transaction\Enums\SalesQuoteStatus;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\PosShift;
+use Modules\Transaction\Models\RecurringInvoice;
+use Modules\Transaction\Models\SalesQuote;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
 use Modules\Transaction\Services\PosShiftService;
+use Modules\Transaction\Services\RecurringInvoiceService;
+use Modules\Transaction\Services\SalesQuoteService;
 
 /**
- * Idempotently seeds realistic Kledo-style POS shifts, unpaid invoices (for /pay testing), and settled orders for the 3 demo tenants.
+ * Idempotently seeds realistic Kledo-style POS shifts, tagged invoices, sales quotations, and recurring schedules for the 3 demo tenants.
  */
 class TransactionDemoSeeder extends Seeder
 {
@@ -38,19 +45,23 @@ class TransactionDemoSeeder extends Seeder
         $shiftService = app(PosShiftService::class);
         $orderService = app(OrderCreationService::class);
         $paymentService = app(OrderPaymentService::class);
+        $quoteService = app(SalesQuoteService::class);
+        $recurringService = app(RecurringInvoiceService::class);
 
-        $this->seedRusunawaSejahtera($shiftService, $orderService, $paymentService);
+        $this->seedRusunawaSejahtera($shiftService, $orderService, $paymentService, $quoteService, $recurringService);
         $this->seedTokoMaju($shiftService, $orderService, $paymentService);
-        $this->seedCvMandiriJasa($orderService, $paymentService);
+        $this->seedCvMandiriJasa($orderService, $paymentService, $quoteService);
     }
 
     /**
-     * Seed open POS shift, 2 unpaid invoices (room rent & decimal laundry for /pay), and 1 settled warung POS order for Rusunawa Sejahtera.
+     * Seed open POS shift, tagged invoices/sales across Warung/Sewa Kamar/Laundry, 2 recurring schedules, and 1 open quotation for Rusunawa Sejahtera.
      */
     private function seedRusunawaSejahtera(
         PosShiftService $shiftService,
         OrderCreationService $orderService,
         OrderPaymentService $paymentService,
+        SalesQuoteService $quoteService,
+        RecurringInvoiceService $recurringService,
     ): void {
         $company = Company::query()->where('slug', 'rusunawa-sejahtera')->first();
 
@@ -67,11 +78,26 @@ class TransactionDemoSeeder extends Seeder
 
         $shift = $this->ensureOpenShift($company, $branch, $owner, $shiftService);
 
-        /** 1. Unpaid monthly room rent + utility invoice ready for /pay/rusunawa-sejahtera/INV-RSN-001 testing. */
-        $kamarTipeA = $this->findVariant($company, 'KMR-TIPE-A');
-        $iuranAir = $this->findVariant($company, 'IURAN-AIR-BLN');
-        $penghuni101 = $this->findContact($company, 'PENGHUNI-101');
+        $warungTagIds = $this->findTagIds($company, ['warung']);
+        $sewaKamarTagIds = $this->findTagIds($company, ['sewa-kamar']);
+        $laundryTagIds = $this->findTagIds($company, ['laundry']);
 
+        $kamarTipeA = $this->findVariant($company, 'KMR-TIPE-A');
+        $kamarTipeB = $this->findVariant($company, 'KMR-TIPE-B');
+        $iuranAir = $this->findVariant($company, 'IURAN-AIR-BLN');
+        $laundryKiloan = $this->findVariant($company, 'LND-KILOAN');
+        $laundryBedcover = $this->findVariant($company, 'LND-BEDCOVER');
+        $airGalon = $this->findVariant($company, 'WRG-GALON-19L');
+        $miInstan = $this->findVariant($company, 'WRG-MIE-GRG');
+        $sabunMandi = $this->findVariant($company, 'WRG-SABUN-80G');
+
+        $penghuni101 = $this->findContact($company, 'PENGHUNI-101');
+        $penghuni102 = $this->findContact($company, 'PENGHUNI-102');
+        $penghuni205 = $this->findContact($company, 'PENGHUNI-205');
+        $cashAccount = $this->findAccount($company, '1101');
+        $bankAccount = $this->findAccount($company, '1102');
+
+        /** 1. Unpaid monthly room rent + utility invoice ready for /pay/rusunawa-sejahtera/INV-RSN-001 testing. */
         if (! $this->orderExists($company, 'INV-RSN-001') && $kamarTipeA instanceof ProductVariant && $iuranAir instanceof ProductVariant) {
             $orderService->createOrder(
                 company: $company,
@@ -95,14 +121,11 @@ class TransactionDemoSeeder extends Seeder
                 dueDate: now()->addDays(7),
                 orderNumber: 'INV-RSN-001',
                 initialStatus: OrderStatus::Pending,
+                tagIds: $sewaKamarTagIds,
             );
         }
 
         /** 2. Unpaid decimal-quantity laundry invoice ready for /pay/rusunawa-sejahtera/INV-RSN-002 testing. */
-        $laundryKiloan = $this->findVariant($company, 'LND-KILOAN');
-        $laundryBedcover = $this->findVariant($company, 'LND-BEDCOVER');
-        $penghuni102 = $this->findContact($company, 'PENGHUNI-102');
-
         if (! $this->orderExists($company, 'INV-RSN-002') && $laundryKiloan instanceof ProductVariant && $laundryBedcover instanceof ProductVariant) {
             $orderService->createOrder(
                 company: $company,
@@ -126,16 +149,11 @@ class TransactionDemoSeeder extends Seeder
                 dueDate: now()->addDays(3),
                 orderNumber: 'INV-RSN-002',
                 initialStatus: OrderStatus::Pending,
+                tagIds: $laundryTagIds,
             );
         }
 
-        /** 3. Settled warung POS sale triggering stock deduction and automatic revenue + COGS accounting journals. */
-        $airGalon = $this->findVariant($company, 'WRG-GALON-19L');
-        $miInstan = $this->findVariant($company, 'WRG-MIE-GRG');
-        $sabunMandi = $this->findVariant($company, 'WRG-SABUN-80G');
-        $penghuni205 = $this->findContact($company, 'PENGHUNI-205');
-        $cashAccount = $this->findAccount($company, '1101');
-
+        /** 3. Settled warung POS sale tagged Warung for immediate Warung P&L reporting. */
         if (
             ! $this->orderExists($company, 'POS-RSN-001')
             && $airGalon instanceof ProductVariant
@@ -169,6 +187,7 @@ class TransactionDemoSeeder extends Seeder
                 notes: 'Penjualan tunai warung Rusunawa Sejahtera',
                 orderNumber: 'POS-RSN-001',
                 initialStatus: OrderStatus::Completed,
+                tagIds: $warungTagIds,
             );
 
             $paymentService->recordManualPayment(
@@ -179,6 +198,174 @@ class TransactionDemoSeeder extends Seeder
                 recordedBy: $owner,
                 notes: 'Dibayar tunai di kasir warung',
             );
+        }
+
+        /** 4. Settled Sewa Kamar invoice tagged Sewa Kamar so Sewa Kamar P&L shows realistic revenue vs electricity expense. */
+        if (! $this->orderExists($company, 'INV-RSN-003') && $kamarTipeB instanceof ProductVariant && $iuranAir instanceof ProductVariant) {
+            $paidRoomOrder = $orderService->createOrder(
+                company: $company,
+                branch: $branch,
+                channel: OrderChannel::Invoice,
+                items: [
+                    [
+                        'product_variant_id' => (int) $kamarTipeB->getKey(),
+                        'qty' => '2.00',
+                        'notes' => 'Sewa Kamar Tipe B (2 unit)',
+                    ],
+                    [
+                        'product_variant_id' => (int) $iuranAir->getKey(),
+                        'qty' => '2.00',
+                        'notes' => 'Iuran kebersihan & air bulanan',
+                    ],
+                ],
+                contact: $penghuni205,
+                createdBy: $owner,
+                notes: 'Pelunasan sewa kamar bulanan penghuni Tower A',
+                dueDate: now()->addDays(5),
+                orderNumber: 'INV-RSN-003',
+                initialStatus: OrderStatus::Completed,
+                tagIds: $sewaKamarTagIds,
+            );
+
+            $paymentService->recordManualPayment(
+                order: $paidRoomOrder,
+                method: PaymentMethod::Transfer,
+                amount: (string) $paidRoomOrder->grand_total,
+                account: $bankAccount,
+                recordedBy: $owner,
+                notes: 'Pelunasan transfer BCA sewa kamar',
+            );
+        }
+
+        /** 5. Settled Laundry invoice tagged Laundry so Laundry P&L shows distinct revenue vs detergent expense. */
+        if (! $this->orderExists($company, 'INV-RSN-004') && $laundryKiloan instanceof ProductVariant && $laundryBedcover instanceof ProductVariant) {
+            $paidLaundryOrder = $orderService->createOrder(
+                company: $company,
+                branch: $branch,
+                channel: OrderChannel::Invoice,
+                items: [
+                    [
+                        'product_variant_id' => (int) $laundryKiloan->getKey(),
+                        'qty' => '15.00',
+                        'notes' => 'Cuci setrika kolektif warga',
+                    ],
+                    [
+                        'product_variant_id' => (int) $laundryBedcover->getKey(),
+                        'qty' => '8.00',
+                        'notes' => 'Cuci bedcover bulanan',
+                    ],
+                ],
+                contact: $penghuni102,
+                createdBy: $owner,
+                notes: 'Pendapatan laundry rutin penghuni',
+                dueDate: now()->addDays(2),
+                orderNumber: 'INV-RSN-004',
+                initialStatus: OrderStatus::Completed,
+                tagIds: $laundryTagIds,
+            );
+
+            $paymentService->recordManualPayment(
+                order: $paidLaundryOrder,
+                method: PaymentMethod::Cash,
+                amount: (string) $paidLaundryOrder->grand_total,
+                account: $cashAccount,
+                recordedBy: $owner,
+                notes: 'Dibayar tunai layanan laundry',
+            );
+        }
+
+        /** 6. Seed 2 active monthly RecurringInvoice schedules (1 due today for immediate Dry Run visibility). */
+        if ($kamarTipeA instanceof ProductVariant && $iuranAir instanceof ProductVariant) {
+            $schedule1Exists = RecurringInvoice::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->where('name', 'Sewa Kamar A-01 Bulanan')
+                ->exists();
+
+            if (! $schedule1Exists) {
+                $recurringService->createSchedule(
+                    company: $company,
+                    branch: $branch,
+                    name: 'Sewa Kamar A-01 Bulanan',
+                    frequency: RecurringFrequency::Monthly,
+                    nextRunDate: now(),
+                    items: [
+                        ['product_variant_id' => (int) $kamarTipeA->getKey(), 'quantity' => '1.00'],
+                        ['product_variant_id' => (int) $iuranAir->getKey(), 'quantity' => '1.00'],
+                    ],
+                    contact: $penghuni101,
+                    intervalCount: 1,
+                    dayOfMonth: (int) now()->day,
+                    dueDays: 7,
+                    autoSendWhatsapp: true,
+                    notes: 'Tagihan rutin bulanan Kamar 101',
+                    createdBy: $owner,
+                    tagIds: $sewaKamarTagIds,
+                );
+            }
+        }
+
+        if ($kamarTipeB instanceof ProductVariant && $iuranAir instanceof ProductVariant) {
+            $schedule2Exists = RecurringInvoice::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->where('name', 'Sewa Kamar B-02 Bulanan')
+                ->exists();
+
+            if (! $schedule2Exists) {
+                $nextUpcoming = now()->addDays(5);
+
+                $recurringService->createSchedule(
+                    company: $company,
+                    branch: $branch,
+                    name: 'Sewa Kamar B-02 Bulanan',
+                    frequency: RecurringFrequency::Monthly,
+                    nextRunDate: $nextUpcoming,
+                    items: [
+                        ['product_variant_id' => (int) $kamarTipeB->getKey(), 'quantity' => '1.00'],
+                        ['product_variant_id' => (int) $iuranAir->getKey(), 'quantity' => '1.00'],
+                    ],
+                    contact: $penghuni205,
+                    intervalCount: 1,
+                    dayOfMonth: (int) $nextUpcoming->day,
+                    dueDays: 7,
+                    autoSendWhatsapp: true,
+                    notes: 'Tagihan rutin bulanan Kamar 205',
+                    createdBy: $owner,
+                    tagIds: $sewaKamarTagIds,
+                );
+            }
+        }
+
+        /** 7. Seed 1 Sent SalesQuote ready for 1-click conversion into a sales invoice. */
+        if ($laundryKiloan instanceof ProductVariant && $laundryBedcover instanceof ProductVariant) {
+            $quoteExists = SalesQuote::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->where('quote_number', 'QUO-RSN-001')
+                ->exists();
+
+            if (! $quoteExists) {
+                $quoteService->createQuote(
+                    company: $company,
+                    branch: $branch,
+                    items: [
+                        ['product_variant_id' => (int) $laundryKiloan->getKey(), 'quantity' => '20.00', 'unit_price' => '7500.0000'],
+                        ['product_variant_id' => (int) $laundryBedcover->getKey(), 'quantity' => '2.00', 'unit_price' => '25000.0000'],
+                    ],
+                    contact: $penghuni102,
+                    quoteDate: now(),
+                    validUntil: now()->addDays(14),
+                    discountAmount: '10000.0000',
+                    taxAmount: '0.0000',
+                    notes: 'Penawaran paket laundry langganan bulanan penghuni Tower A',
+                    terms: 'Berlaku 14 hari sejak tanggal penawaran diterbitkan.',
+                    createdBy: $owner,
+                    tagIds: $laundryTagIds,
+                    quoteNumber: 'QUO-RSN-001',
+                    status: SalesQuoteStatus::Sent,
+                );
+            }
         }
     }
 
@@ -209,6 +396,7 @@ class TransactionDemoSeeder extends Seeder
         $shift = $this->ensureOpenShift($company, $branch, $owner, $shiftService);
         $customer = $this->findContact($company, 'CUST-001');
         $cashAccount = $this->findAccount($company, '1101');
+        $retailTagIds = $this->findTagIds($company, ['retail']);
 
         if (! $this->orderExists($company, 'TRX-SEED-001')) {
             $order = $orderService->createOrder(
@@ -228,6 +416,7 @@ class TransactionDemoSeeder extends Seeder
                 notes: 'Seeded POS sembako transaction for Toko Maju',
                 orderNumber: 'TRX-SEED-001',
                 initialStatus: OrderStatus::Completed,
+                tagIds: $retailTagIds,
             );
 
             $paymentService->recordManualPayment(
@@ -261,16 +450,18 @@ class TransactionDemoSeeder extends Seeder
                 dueDate: now()->addDays(7),
                 orderNumber: 'INV-TOKO-001',
                 initialStatus: OrderStatus::Pending,
+                tagIds: $retailTagIds,
             );
         }
     }
 
     /**
-     * Seed 1 settled B2B invoice and 1 unpaid invoice (pure invoice tenant without POS) for CV Mandiri Jasa.
+     * Seed 1 settled B2B invoice, 1 unpaid invoice, and 1 open SalesQuote for CV Mandiri Jasa.
      */
     private function seedCvMandiriJasa(
         OrderCreationService $orderService,
         OrderPaymentService $paymentService,
+        SalesQuoteService $quoteService,
     ): void {
         $company = Company::query()->where('slug', 'cv-mandiri-jasa')->first();
 
@@ -291,6 +482,8 @@ class TransactionDemoSeeder extends Seeder
         $cust1 = $this->findContact($company, 'CUST-001');
         $cust2 = $this->findContact($company, 'CUST-002');
         $bankAccount = $this->findAccount($company, '1102');
+        $jasaTagIds = $this->findTagIds($company, ['jasa']);
+        $jasaPengadaanTagIds = $this->findTagIds($company, ['jasa', 'pengadaan']);
 
         if (! $this->orderExists($company, 'INV-JASA-001') && $jasaIt instanceof ProductVariant && $router instanceof ProductVariant) {
             $paidInvoice = $orderService->createOrder(
@@ -315,6 +508,7 @@ class TransactionDemoSeeder extends Seeder
                 dueDate: now()->addDays(14),
                 orderNumber: 'INV-JASA-001',
                 initialStatus: OrderStatus::Completed,
+                tagIds: $jasaPengadaanTagIds,
             );
 
             $paymentService->recordManualPayment(
@@ -345,8 +539,60 @@ class TransactionDemoSeeder extends Seeder
                 dueDate: now()->addDays(10),
                 orderNumber: 'INV-JASA-002',
                 initialStatus: OrderStatus::Pending,
+                tagIds: $jasaTagIds,
             );
         }
+
+        if ($jasaNet instanceof ProductVariant && $router instanceof ProductVariant) {
+            $quoteExists = SalesQuote::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->where('quote_number', 'QUO-JASA-001')
+                ->exists();
+
+            if (! $quoteExists) {
+                $quoteService->createQuote(
+                    company: $company,
+                    branch: $branch,
+                    items: [
+                        ['product_variant_id' => (int) $jasaNet->getKey(), 'quantity' => '1.00'],
+                        ['product_variant_id' => (int) $router->getKey(), 'quantity' => '2.00'],
+                    ],
+                    contact: $cust2,
+                    quoteDate: now(),
+                    validUntil: now()->addDays(14),
+                    discountAmount: '100000.0000',
+                    taxAmount: '0.0000',
+                    notes: 'Penawaran paket instalasi jaringan cabang baru Klinik Sehat Sentosa',
+                    terms: 'Pembayaran DP 50% setelah konversi penawaran ke tagihan.',
+                    createdBy: $owner,
+                    tagIds: $jasaPengadaanTagIds,
+                    quoteNumber: 'QUO-JASA-001',
+                    status: SalesQuoteStatus::Sent,
+                );
+            }
+        }
+    }
+
+    /**
+     * Resolve tag IDs matching the given slugs strictly within the target company.
+     *
+     * @param  list<string>  $slugs
+     * @return list<int>
+     */
+    private function findTagIds(Company $company, array $slugs): array
+    {
+        if ($slugs === []) {
+            return [];
+        }
+
+        return Tag::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->whereIn('slug', $slugs)
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
     }
 
     /**

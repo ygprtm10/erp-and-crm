@@ -56,6 +56,8 @@ class PostExpenseJournalListener
             ? Branch::query()->withoutGlobalScope('company')->find($expense->branch_id)
             : null;
 
+        $expenseTagIds = $expense->tags()->withoutGlobalScope('company')->pluck('tags.id')->map(static fn (mixed $id): int => (int) $id)->all();
+
         $this->journalPostingService->createAndPostJournal(
             company: $company,
             journalDate: $expense->expense_date,
@@ -78,6 +80,7 @@ class PostExpenseJournalListener
             createdBy: $event->paidBy,
             referenceType: Expense::class,
             referenceId: (int) $expense->getKey(),
+            tagIds: $expenseTagIds,
         );
     }
 }

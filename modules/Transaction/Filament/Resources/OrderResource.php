@@ -37,6 +37,7 @@ use Modules\Core\Actions\CreateQuickContactAction;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
+use Modules\Core\Support\TagFormHelper;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Transaction\Enums\OrderChannel;
@@ -94,7 +95,7 @@ class OrderResource extends Resource
     /**
      * Sort order inside the Penjualan navigation group.
      */
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     /**
      * Return the uniform Kledo plural resource title.
@@ -123,6 +124,7 @@ class OrderResource extends Resource
                 'branch',
                 'contact',
                 'posShift',
+                'tags',
                 'items.variant.product',
             ]);
     }
@@ -241,6 +243,7 @@ class OrderResource extends Resource
                             ->label('Kode Voucher')
                             ->nullable()
                             ->maxLength(64),
+                        TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi'),
                         Textarea::make('notes')
                             ->label('Catatan Tagihan')
                             ->rows(2)
@@ -331,6 +334,11 @@ class OrderResource extends Resource
                             ->label('Jatuh Tempo')
                             ->date()
                             ->placeholder('-'),
+                        TextEntry::make('tags.name')
+                            ->label('Tag / Divisi')
+                            ->badge()
+                            ->separator(',')
+                            ->placeholder('-'),
                         TextEntry::make('posShift.id')
                             ->label('Shift Kasir')
                             ->formatStateUsing(static fn (?int $state, Order $record): string => $record->posShift !== null
@@ -387,6 +395,7 @@ class OrderResource extends Resource
                     ->label('Pelanggan')
                     ->placeholder('Walk-in')
                     ->searchable(),
+                TagFormHelper::makeTagsColumn(),
                 TextColumn::make('pos_shift_id')
                     ->label('Shift Kasir')
                     ->formatStateUsing(static fn (?int $state): string => $state !== null ? '#'.$state : '-')
@@ -435,6 +444,7 @@ class OrderResource extends Resource
                     ->options(collect(PaymentStatus::cases())->mapWithKeys(
                         static fn (PaymentStatus $status): array => [$status->value => OrderUiContext::formatPaymentStatusLabel($status)],
                     )->all()),
+                TagFormHelper::makeTagFilter(),
                 Filter::make('created_at')
                     ->label('Rentang Tanggal')
                     ->schema([
@@ -742,6 +752,37 @@ class OrderResource extends Resource
                             'orderNumber' => $record->order_number,
                         ], panel: 'pay'),
                     ]);
+                }),
+            Action::make('updateTags')
+                ->label('Ubah Tag / Divisi')
+                ->icon(Heroicon::OutlinedTag)
+                ->color('gray')
+                ->modalHeading(static fn (Order $record): string => 'Ubah Tag / Divisi • '.$record->order_number)
+                ->modalSubmitActionLabel('Simpan Tag')
+                ->schema([
+                    TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi')
+                        ->default(static fn (Order $record): array => $record->tags()
+                            ->withoutGlobalScope('company')
+                            ->pluck('tags.id')
+                            ->map(static fn (mixed $id): int => (int) $id)
+                            ->all()),
+                ])
+                ->action(function (Order $record, array $data, Action $action): void {
+                    try {
+                        $record->syncCompanyTags((array) ($data['tag_ids'] ?? []));
+
+                        Notification::make()
+                            ->title('Tag / Divisi tagihan dan jurnal terkait berhasil diperbarui.')
+                            ->success()
+                            ->send();
+                    } catch (InvalidArgumentException|DomainException $exception) {
+                        Notification::make()
+                            ->title($exception->getMessage())
+                            ->danger()
+                            ->send();
+
+                        $action->halt();
+                    }
                 }),
             Action::make('cancelOrder')
                 ->label('Batalkan Tagihan')

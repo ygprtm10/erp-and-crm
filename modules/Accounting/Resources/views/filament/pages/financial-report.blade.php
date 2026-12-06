@@ -92,11 +92,16 @@
             @endif
         </x-filament::section>
     @elseif ($activeTab === 'profit_and_loss')
-        <!-- Profit & Loss statement section -->
+        <!-- Profit & Loss statement section with active Tag / Division badge indicator -->
         <x-filament::section
             heading="Laporan Laba Rugi (Profit &amp; Loss)"
             description="Posted revenue minus COGS and operating expenses for the selected reporting period."
         >
+            <x-slot name="afterHeader">
+                <x-filament::badge :color="$this->profitAndLossData['active_tag_color']" icon="heroicon-m-tag">
+                    {{ $this->profitAndLossData['active_tag_label'] }}
+                </x-filament::badge>
+            </x-slot>
             <!-- Revenue group table -->
             <div class="space-y-3">
                 <h4 class="text-sm font-semibold text-gray-950 dark:text-white">Pendapatan (Revenue)</h4>

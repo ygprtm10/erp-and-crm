@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Modules\Transaction\Providers;
 
 use App\Support\BaseModuleServiceProvider;
+use Modules\Transaction\Console\Commands\GenerateRecurringInvoicesCommand;
 use Modules\Transaction\Services\MidtransPaymentGeneratorService;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
 use Modules\Transaction\Services\PosShiftService;
 use Modules\Transaction\Services\PublicOnlinePaymentUiService;
+use Modules\Transaction\Services\RecurringInvoiceService;
+use Modules\Transaction\Services\SalesQuoteService;
 
 /**
  * Service provider for the unified Transaction domain module.
@@ -34,5 +37,21 @@ class TransactionServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(OrderPaymentService::class);
         $this->app->singleton(MidtransPaymentGeneratorService::class);
         $this->app->singleton(PublicOnlinePaymentUiService::class);
+        $this->app->singleton(SalesQuoteService::class);
+        $this->app->singleton(RecurringInvoiceService::class);
+    }
+
+    /**
+     * Bootstrap Transaction migrations, views, routes, and Artisan console commands.
+     */
+    public function boot(): void
+    {
+        parent::boot();
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                GenerateRecurringInvoicesCommand::class,
+            ]);
+        }
     }
 }

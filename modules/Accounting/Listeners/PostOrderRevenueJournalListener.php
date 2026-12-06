@@ -158,6 +158,7 @@ class PostOrderRevenueJournalListener
         }
 
         $branch = $order->branch instanceof Branch ? $order->branch : null;
+        $orderTagIds = $order->tags()->withoutGlobalScope('company')->pluck('tags.id')->map(static fn (mixed $id): int => (int) $id)->all();
 
         $this->journalPostingService->createAndPostJournal(
             company: $company,
@@ -167,6 +168,7 @@ class PostOrderRevenueJournalListener
             branch: $branch,
             referenceType: Order::class,
             referenceId: (int) $order->getKey(),
+            tagIds: $orderTagIds,
         );
     }
 

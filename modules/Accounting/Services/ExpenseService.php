@@ -28,6 +28,8 @@ class ExpenseService
 
     /**
      * Record a new unpaid operational expense for the given tenant company.
+     *
+     * @param  array<int, int|string>  $tagIds
      */
     public function recordExpense(
         Company $company,
@@ -40,6 +42,7 @@ class ExpenseService
         ?string $receiptPath = null,
         ?string $notes = null,
         ?string $expenseNumber = null,
+        array $tagIds = [],
     ): Expense {
         if ((int) $expenseAccount->company_id !== (int) $company->getKey()) {
             throw new InvalidArgumentException('Expense account does not belong to the specified company.');
@@ -57,22 +60,42 @@ class ExpenseService
         $formattedExpenseDate = $this->formatDate($expenseDate);
         $formattedDueDate = $dueDate !== null ? $this->formatDate($dueDate) : null;
 
-        return Expense::query()
-            ->withoutGlobalScope('company')
-            ->create([
-                'company_id' => $company->getKey(),
-                'branch_id' => $branch?->getKey(),
-                'contact_id' => $contact?->getKey(),
-                'expense_account_id' => $expenseAccount->getKey(),
-                'payment_account_id' => null,
-                'expense_number' => $expenseNumber ?? $this->generateExpenseNumber(),
-                'amount' => $normalizedAmount,
-                'expense_date' => $formattedExpenseDate,
-                'due_date' => $formattedDueDate,
-                'receipt_path' => $receiptPath,
-                'status' => ExpenseStatus::Unpaid,
-                'notes' => $notes,
-            ]);
+        return DB::transaction(function () use (
+            $company,
+            $branch,
+            $contact,
+            $expenseAccount,
+            $expenseNumber,
+            $normalizedAmount,
+            $formattedExpenseDate,
+            $formattedDueDate,
+            $receiptPath,
+            $notes,
+            $tagIds,
+        ): Expense {
+            $expense = Expense::query()
+                ->withoutGlobalScope('company')
+                ->create([
+                    'company_id' => $company->getKey(),
+                    'branch_id' => $branch?->getKey(),
+                    'contact_id' => $contact?->getKey(),
+                    'expense_account_id' => $expenseAccount->getKey(),
+                    'payment_account_id' => null,
+                    'expense_number' => $expenseNumber ?? $this->generateExpenseNumber(),
+                    'amount' => $normalizedAmount,
+                    'expense_date' => $formattedExpenseDate,
+                    'due_date' => $formattedDueDate,
+                    'receipt_path' => $receiptPath,
+                    'status' => ExpenseStatus::Unpaid,
+                    'notes' => $notes,
+                ]);
+
+            if ($tagIds !== []) {
+                $expense->syncCompanyTags($tagIds);
+            }
+
+            return $expense;
+        });
     }
 
     /**

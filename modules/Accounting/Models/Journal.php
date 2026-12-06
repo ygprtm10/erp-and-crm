@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
 use Modules\Accounting\Enums\JournalStatus;
 use Modules\Core\Models\Branch;
+use Modules\Core\Traits\HasCompanyTags;
 
 /**
  * General ledger journal header enforcing immutability once posted or voided.
@@ -32,6 +33,7 @@ use Modules\Core\Models\Branch;
 class Journal extends Model
 {
     use BelongsToCompany;
+    use HasCompanyTags;
 
     /**
      * The table associated with the model.

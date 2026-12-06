@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Modules\Accounting\Enums\ExpenseStatus;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
+use Modules\Core\Traits\HasCompanyTags;
 
 /**
  * Operational expenditure record supporting unpaid accrual and paid settlement workflows.
@@ -32,6 +33,7 @@ use Modules\Core\Models\Contact;
 class Expense extends Model
 {
     use BelongsToCompany;
+    use HasCompanyTags;
 
     /**
      * The table associated with the model.

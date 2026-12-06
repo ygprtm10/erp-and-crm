@@ -740,6 +740,23 @@
                                 </x-filament::input.wrapper>
                             </div>
 
+                            @if (count($this->tagOptions) > 0)
+                                <!-- Optional Tag / Division selector pre-filled from tenant default POS tag -->
+                                <div class="space-y-1.5">
+                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
+                                        Tag / Divisi (Opsional)
+                                    </label>
+                                    <x-filament::input.wrapper class="w-full">
+                                        <x-filament::input.select wire:model="selectedTagId">
+                                            <option value="">Tanpa Tag / Divisi</option>
+                                            @foreach ($this->tagOptions as $id => $name)
+                                                <option value="{{ $id }}">{{ $name }}</option>
+                                            @endforeach
+                                        </x-filament::input.select>
+                                    </x-filament::input.wrapper>
+                                </div>
+                            @endif
+
                             <!-- Proportional full-width voucher code input row -->
                             <div class="space-y-1.5">
                                 <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">

@@ -64,13 +64,13 @@ class SidebarNavigationAuditTest extends TestCase
 
         /** Assert exact Kledo navigation groups and ordered Indonesian labels. */
         $expectedGroups = [
-            'Penjualan' => ['Tagihan Penjualan', 'Verifikasi Pembayaran'],
+            'Penjualan' => ['Penawaran Penjualan', 'Tagihan Penjualan', 'Transaksi Berulang', 'Verifikasi Pembayaran'],
             'Kasir POS' => ['Buka Kasir POS', 'Shift Kasir'],
             'Biaya' => ['Biaya & Pengeluaran'],
             'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
             'Kontak' => ['Kontak'],
             'Akuntansi & Laporan' => ['Daftar Akun (COA)', 'Jurnal Umum', 'Laporan Keuangan'],
-            'Langganan & Pengaturan' => ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp'],
+            'Langganan & Pengaturan' => ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp', 'Tag / Divisi'],
         ];
 
         foreach ($expectedGroups as $group => $expectedLabels) {
@@ -118,7 +118,10 @@ class SidebarNavigationAuditTest extends TestCase
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
 
         /** Assert Penjualan, Biaya, Produk & Inventori, Kontak, Akuntansi & Laporan, and Langganan & Pengaturan appear without Kasir POS. */
-        $this->assertSame(['Tagihan Penjualan', 'Verifikasi Pembayaran'], array_keys($navigation['Penjualan'] ?? []));
+        $this->assertSame(
+            ['Penawaran Penjualan', 'Tagihan Penjualan', 'Transaksi Berulang', 'Verifikasi Pembayaran'],
+            array_keys($navigation['Penjualan'] ?? []),
+        );
         $this->assertArrayNotHasKey('Kasir POS', $navigation);
         $this->assertSame(['Biaya & Pengeluaran'], array_keys($navigation['Biaya'] ?? []));
         $this->assertSame(

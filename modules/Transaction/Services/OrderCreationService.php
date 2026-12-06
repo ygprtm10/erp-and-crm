@@ -45,9 +45,10 @@ class OrderCreationService
     ) {}
 
     /**
-     * Create an order, snapshot line items, apply optional voucher and tax, and record an initial audit log.
+     * Create an order, snapshot line items, apply optional voucher, tax, and tags, and record an initial audit log.
      *
-     * @param  list<array{product_variant_id: int, qty: string|int|float, notes?: string|null}>  $items
+     * @param  list<array{product_variant_id: int, qty: string|int|float, unit_price?: string|int|float|null, notes?: string|null}>  $items
+     * @param  array<int, int|string>  $tagIds
      */
     public function createOrder(
         Company $company,
@@ -62,6 +63,11 @@ class OrderCreationService
         ?CarbonInterface $dueDate = null,
         ?string $orderNumber = null,
         OrderStatus $initialStatus = OrderStatus::Pending,
+        array $tagIds = [],
+        ?string $manualDiscountTotal = null,
+        ?string $manualTaxTotal = null,
+        ?int $recurringInvoiceId = null,
+        ?string $billingPeriodKey = null,
     ): Order {
         $this->assertRelationsOwnership($company, $branch, $contact, $posShift);
 
@@ -82,6 +88,11 @@ class OrderCreationService
             $dueDate,
             $orderNumber,
             $initialStatus,
+            $tagIds,
+            $manualDiscountTotal,
+            $manualTaxTotal,
+            $recurringInvoiceId,
+            $billingPeriodKey,
         ): Order {
             if ($posShift instanceof PosShift) {
                 /** Re-verify shift status from database with lock to guard against stale instances. */
@@ -134,35 +145,55 @@ class OrderCreationService
                 $voucherDiscount = $voucherApplication->discountAmount;
             }
 
-            $discountTotal = bcadd($itemDiscountTotal, $voucherDiscount, self::MONEY_SCALE);
+            $extraDiscount = $manualDiscountTotal !== null
+                ? $this->normalizeNonNegativeMoney($manualDiscountTotal, 'discount')
+                : '0.0000';
+
+            $discountTotal = bcadd(
+                bcadd($itemDiscountTotal, $voucherDiscount, self::MONEY_SCALE),
+                $extraDiscount,
+                self::MONEY_SCALE,
+            );
             $taxableBase = bcsub($grossSubtotal, $discountTotal, self::MONEY_SCALE);
 
             if (bccomp($taxableBase, '0.0000', self::MONEY_SCALE) < 0) {
                 $taxableBase = '0.0000';
             }
 
-            $taxRate = $this->resolveCompanyTaxRate($company);
-            $taxTotal = bcdiv(bcmul($taxableBase, $taxRate, self::MONEY_SCALE), '100', self::MONEY_SCALE);
+            if ($manualTaxTotal !== null) {
+                $taxTotal = $this->normalizeNonNegativeMoney($manualTaxTotal, 'tax');
+            } else {
+                $taxRate = $this->resolveCompanyTaxRate($company);
+                $taxTotal = bcdiv(bcmul($taxableBase, $taxRate, self::MONEY_SCALE), '100', self::MONEY_SCALE);
+            }
+
             $grandTotal = bcadd($taxableBase, $taxTotal, self::MONEY_SCALE);
+
+            $orderAttributes = [
+                'company_id' => $company->getKey(),
+                'branch_id' => $branch->getKey(),
+                'contact_id' => $contact?->getKey(),
+                'pos_shift_id' => $posShift?->getKey(),
+                'order_number' => $orderNumber ?? $this->generateOrderNumber(),
+                'channel' => $channel,
+                'order_status' => $initialStatus,
+                'payment_status' => PaymentStatus::Unpaid,
+                'subtotal' => $grossSubtotal,
+                'discount_total' => $discountTotal,
+                'tax_total' => $taxTotal,
+                'grand_total' => $grandTotal,
+                'due_date' => $dueDate?->toDateString(),
+                'notes' => $notes,
+            ];
+
+            if ($recurringInvoiceId !== null) {
+                $orderAttributes['recurring_invoice_id'] = $recurringInvoiceId;
+                $orderAttributes['billing_period_key'] = $billingPeriodKey;
+            }
 
             $order = Order::query()
                 ->withoutGlobalScope('company')
-                ->create([
-                    'company_id' => $company->getKey(),
-                    'branch_id' => $branch->getKey(),
-                    'contact_id' => $contact?->getKey(),
-                    'pos_shift_id' => $posShift?->getKey(),
-                    'order_number' => $orderNumber ?? $this->generateOrderNumber(),
-                    'channel' => $channel,
-                    'order_status' => $initialStatus,
-                    'payment_status' => PaymentStatus::Unpaid,
-                    'subtotal' => $grossSubtotal,
-                    'discount_total' => $discountTotal,
-                    'tax_total' => $taxTotal,
-                    'grand_total' => $grandTotal,
-                    'due_date' => $dueDate?->toDateString(),
-                    'notes' => $notes,
-                ]);
+                ->create($orderAttributes);
 
             foreach ($preparedLines as $line) {
                 OrderItem::query()
@@ -194,6 +225,10 @@ class OrderCreationService
                     ]);
             }
 
+            if ($tagIds !== []) {
+                $order->syncCompanyTags($tagIds, dispatchEvent: false);
+            }
+
             OrderLog::query()
                 ->withoutGlobalScope('company')
                 ->create([
@@ -212,7 +247,7 @@ class OrderCreationService
                     'created_by' => $createdBy?->getKey(),
                 ]);
 
-            return $order->load(['items', 'vouchers', 'logs']);
+            return $order->load(['items', 'vouchers', 'logs', 'tags']);
         });
     }
 
@@ -336,11 +371,18 @@ class OrderCreationService
                 throw new DomainException("Product variant [{$variant->sku}] is inactive.");
             }
 
-            $pricing = $this->pricingCalculatorService->calculateVariantPrice($variant);
-
-            $lineGross = bcmul($qty, $pricing->basePrice, self::MONEY_SCALE);
-            $lineDiscount = bcmul($qty, $pricing->discountAmount, self::MONEY_SCALE);
-            $lineSubtotal = bcsub($lineGross, $lineDiscount, self::MONEY_SCALE);
+            if (isset($item['unit_price']) && $item['unit_price'] !== null && trim((string) $item['unit_price']) !== '') {
+                $basePrice = $this->normalizeNonNegativeMoney((string) $item['unit_price'], 'unit_price');
+                $lineGross = bcmul($qty, $basePrice, self::MONEY_SCALE);
+                $lineDiscount = '0.0000';
+                $lineSubtotal = $lineGross;
+            } else {
+                $pricing = $this->pricingCalculatorService->calculateVariantPrice($variant);
+                $basePrice = $pricing->basePrice;
+                $lineGross = bcmul($qty, $basePrice, self::MONEY_SCALE);
+                $lineDiscount = bcmul($qty, $pricing->discountAmount, self::MONEY_SCALE);
+                $lineSubtotal = bcsub($lineGross, $lineDiscount, self::MONEY_SCALE);
+            }
 
             $productName = trim((string) $variant->product->name);
             $variantName = trim((string) $variant->name);
@@ -353,7 +395,7 @@ class OrderCreationService
                 'item_name_snapshot' => $itemNameSnapshot,
                 'qty' => $qty,
                 'unit_snapshot' => $variant->unit->value,
-                'unit_price' => $pricing->basePrice,
+                'unit_price' => $basePrice,
                 'cost_price_snapshot' => bcadd((string) $variant->cost_price, '0', self::MONEY_SCALE),
                 'discount_amount' => $lineDiscount,
                 'subtotal' => $lineSubtotal,
@@ -453,6 +495,26 @@ class OrderCreationService
 
         if (bccomp($normalized, '0.00', self::QUANTITY_SCALE) <= 0) {
             throw new InvalidArgumentException('Order item quantity must be greater than zero.');
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Validate numeric decimal syntax and enforce non-negative monetary amounts at scale 4.
+     */
+    private function normalizeNonNegativeMoney(string $value, string $field): string
+    {
+        $trimmed = trim($value);
+
+        if (! preg_match('/^-?\d+(\.\d+)?$/', $trimmed)) {
+            throw new InvalidArgumentException("Invalid decimal format for {$field}.");
+        }
+
+        $normalized = bcadd($trimmed, '0', self::MONEY_SCALE);
+
+        if (bccomp($normalized, '0.0000', self::MONEY_SCALE) < 0) {
+            throw new InvalidArgumentException("Order {$field} cannot be negative.");
         }
 
         return $normalized;

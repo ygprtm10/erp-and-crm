@@ -28,6 +28,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
@@ -39,6 +40,7 @@ use Modules\Accounting\Filament\Resources\JournalResource\Pages\ViewJournal;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Journal;
 use Modules\Accounting\Services\JournalPostingService;
+use Modules\Core\Support\TagFormHelper;
 use UnitEnum;
 
 /**
@@ -79,6 +81,14 @@ class JournalResource extends Resource
     public static function requiredModuleSlug(): string
     {
         return 'accounting';
+    }
+
+    /**
+     * Eager load line items and tags to prevent N+1 queries on table and detail views.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->with(['items', 'tags']);
     }
 
     /**
@@ -132,7 +142,8 @@ class JournalResource extends Resource
                         TextInput::make('description')
                             ->required()
                             ->maxLength(255)
-                            ->columnSpanFull(),
+                            ->columnSpan(2),
+                        TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi'),
                     ]),
                 Section::make('Double-Entry Items')
                     ->schema([
@@ -192,6 +203,11 @@ class JournalResource extends Resource
                             ->badge()
                             ->formatStateUsing(static fn (JournalStatus $state): string => ucfirst($state->value))
                             ->color(static fn (JournalStatus $state): string => static::statusColor($state)),
+                        TextEntry::make('tags.name')
+                            ->label('Tag / Divisi')
+                            ->badge()
+                            ->separator(',')
+                            ->placeholder('-'),
                         TextEntry::make('description')->columnSpanFull(),
                     ]),
                 Section::make('Journal Lines')
@@ -226,6 +242,7 @@ class JournalResource extends Resource
                 TextColumn::make('description')
                     ->searchable()
                     ->wrap(),
+                TagFormHelper::makeTagsColumn(),
                 TextColumn::make('total_debit')
                     ->label('Total Debit')
                     ->state(static fn (Journal $record): string => static::sumItemColumn($record, 'debit'))
@@ -246,6 +263,7 @@ class JournalResource extends Resource
                         JournalStatus::Posted->value => 'Posted',
                         JournalStatus::Void->value => 'Void',
                     ]),
+                TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
                 ViewAction::make(),

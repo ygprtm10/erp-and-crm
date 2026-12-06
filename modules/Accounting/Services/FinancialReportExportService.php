@@ -9,6 +9,7 @@ use Carbon\CarbonInterface;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use InvalidArgumentException;
+use Modules\Core\Models\Tag;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -35,8 +36,9 @@ class FinancialReportExportService
         string $reportType,
         CarbonInterface $startDate,
         CarbonInterface $endDate,
+        ?int $tagId = null,
     ): StreamedResponse {
-        $dataset = $this->buildDataset($company, $reportType, $startDate, $endDate);
+        $dataset = $this->buildDataset($company, $reportType, $startDate, $endDate, $tagId);
         $filename = "{$dataset['file_slug']}-{$company->slug}-{$endDate->toDateString()}.pdf";
 
         $html = view('accounting::exports.financial-report-pdf', [
@@ -78,8 +80,9 @@ class FinancialReportExportService
         string $reportType,
         CarbonInterface $startDate,
         CarbonInterface $endDate,
+        ?int $tagId = null,
     ): StreamedResponse {
-        $dataset = $this->buildDataset($company, $reportType, $startDate, $endDate);
+        $dataset = $this->buildDataset($company, $reportType, $startDate, $endDate, $tagId);
         $filename = "{$dataset['file_slug']}-{$company->slug}-{$endDate->toDateString()}.xlsx";
 
         $tempBase = tempnam(sys_get_temp_dir(), 'acc_xlsx_');
@@ -154,10 +157,11 @@ class FinancialReportExportService
         string $reportType,
         CarbonInterface $startDate,
         CarbonInterface $endDate,
+        ?int $tagId = null,
     ): array {
         return match ($reportType) {
             'trial_balance' => $this->buildTrialBalanceDataset($company, $startDate, $endDate),
-            'profit_loss', 'profit_and_loss' => $this->buildProfitLossDataset($company, $startDate, $endDate),
+            'profit_loss', 'profit_and_loss' => $this->buildProfitLossDataset($company, $startDate, $endDate, $tagId),
             'balance_sheet' => $this->buildBalanceSheetDataset($company, $endDate),
             'cash_flow' => $this->buildCashFlowDataset($company, $startDate, $endDate),
             default => throw new InvalidArgumentException("Unsupported financial report type [{$reportType}]."),
@@ -220,10 +224,27 @@ class FinancialReportExportService
      *
      * @return array<string, mixed>
      */
-    private function buildProfitLossDataset(Company $company, CarbonInterface $startDate, CarbonInterface $endDate): array
-    {
-        $report = $this->reportService->getProfitAndLoss($company, $startDate, $endDate);
+    private function buildProfitLossDataset(
+        Company $company,
+        CarbonInterface $startDate,
+        CarbonInterface $endDate,
+        ?int $tagId = null,
+    ): array {
+        $report = $this->reportService->getProfitAndLoss($company, $startDate, $endDate, $tagId);
         $isProfit = bccomp($report->netProfit, '0.0000', self::MONEY_SCALE) >= 0;
+
+        $tagName = $tagId !== null
+            ? Tag::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->whereKey($tagId)
+                ->value('name')
+            : null;
+
+        $periodLabel = 'Periode '.$startDate->format('d M Y').' s/d '.$endDate->format('d M Y');
+        if (is_string($tagName) && $tagName !== '') {
+            $periodLabel .= ' • Tag / Divisi: '.$tagName;
+        }
 
         $pdfRevenues = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->formatRupiah($row['amount'])], $report->revenues);
         $pdfExpenses = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->formatRupiah($row['amount'])], $report->expenses);
@@ -235,7 +256,7 @@ class FinancialReportExportService
             'company_name' => $company->name,
             'report_title' => 'Laporan Laba Rugi (Profit & Loss)',
             'file_slug' => 'laba-rugi',
-            'period_label' => 'Periode '.$startDate->format('d M Y').' s/d '.$endDate->format('d M Y'),
+            'period_label' => $periodLabel,
             'generated_at_label' => now()->format('d M Y H:i'),
             'status_badge_label' => $isProfit ? 'Surplus / Laba Bersih' : 'Defisit / Rugi Bersih',
             'status_is_positive' => $isProfit,

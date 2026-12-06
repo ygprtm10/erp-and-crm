@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
+use Modules\Core\Traits\HasCompanyTags;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentStatus;
@@ -23,6 +24,8 @@ use Modules\Transaction\Enums\PaymentStatus;
  * @property int $branch_id
  * @property int|null $contact_id
  * @property int|null $pos_shift_id
+ * @property int|null $recurring_invoice_id
+ * @property string|null $billing_period_key
  * @property string $order_number
  * @property OrderChannel $channel
  * @property OrderStatus $order_status
@@ -37,6 +40,7 @@ use Modules\Transaction\Enums\PaymentStatus;
 class Order extends Model
 {
     use BelongsToCompany;
+    use HasCompanyTags;
 
     /**
      * The table associated with the model.
@@ -55,6 +59,8 @@ class Order extends Model
         'branch_id',
         'contact_id',
         'pos_shift_id',
+        'recurring_invoice_id',
+        'billing_period_key',
         'order_number',
         'channel',
         'order_status',
@@ -108,6 +114,14 @@ class Order extends Model
     public function posShift(): BelongsTo
     {
         return $this->belongsTo(PosShift::class, 'pos_shift_id');
+    }
+
+    /**
+     * Define the optional recurring invoice schedule that generated this order.
+     */
+    public function recurringInvoice(): BelongsTo
+    {
+        return $this->belongsTo(RecurringInvoice::class, 'recurring_invoice_id');
     }
 
     /**

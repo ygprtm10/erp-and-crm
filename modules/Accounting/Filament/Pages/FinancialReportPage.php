@@ -10,6 +10,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Modules\Accounting\Services\FinancialReportExportService;
 use Modules\Accounting\Services\FinancialReportService;
+use Modules\Core\Models\Tag;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use UnitEnum;
 
@@ -89,6 +91,7 @@ class FinancialReportPage extends Page
         $this->form->fill([
             'start_date' => now()->startOfMonth()->toDateString(),
             'end_date' => now()->endOfMonth()->toDateString(),
+            'tag_id' => null,
         ]);
     }
 
@@ -101,25 +104,36 @@ class FinancialReportPage extends Page
     }
 
     /**
-     * Define the date range filter schema using native Filament components.
+     * Define the date range and Tag/Division filter schema using native Filament components.
      */
     public function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('Report Period')
-                    ->columns(2)
+                Section::make('Periode & Filter Laporan')
+                    ->columns(3)
                     ->schema([
                         DatePicker::make('start_date')
-                            ->label('Start Date')
+                            ->label('Tanggal Mulai')
                             ->required(),
                         DatePicker::make('end_date')
-                            ->label('End Date')
+                            ->label('Tanggal Selesai')
                             ->required(),
+                        Select::make('tag_id')
+                            ->label('Tag / Divisi (Laba Rugi)')
+                            ->placeholder('Semua Tag / Gabungan')
+                            ->nullable()
+                            ->searchable()
+                            ->preload()
+                            ->options(static fn (): array => Tag::query()
+                                ->where('is_active', true)
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all()),
                     ])
                     ->footerActions([
                         Action::make('applyPeriod')
-                            ->label('Apply Period')
+                            ->label('Terapkan Filter')
                             ->icon(Heroicon::OutlinedFunnel)
                             ->color('primary')
                             ->submit('report-period-form'),
@@ -154,6 +168,7 @@ class FinancialReportPage extends Page
                         reportType: $this->activeTab,
                         startDate: Carbon::parse($startDate),
                         endDate: Carbon::parse($endDate),
+                        tagId: $this->resolveSelectedTagId(),
                     );
                 }),
             Action::make('exportExcel')
@@ -174,6 +189,7 @@ class FinancialReportPage extends Page
                         reportType: $this->activeTab,
                         startDate: Carbon::parse($startDate),
                         endDate: Carbon::parse($endDate),
+                        tagId: $this->resolveSelectedTagId(),
                     );
                 }),
         ];
@@ -253,7 +269,7 @@ class FinancialReportPage extends Page
     }
 
     /**
-     * Return pre-formatted Profit & Loss sections and net profit summary for Blade rendering.
+     * Return pre-formatted Profit & Loss sections, active Tag filter metadata, and net profit summary for Blade rendering.
      *
      * @return array{
      *     revenues: list<array{code: string, name: string, amount: string}>,
@@ -261,7 +277,9 @@ class FinancialReportPage extends Page
      *     total_revenue: string,
      *     total_expense: string,
      *     net_profit: string,
-     *     net_color: string
+     *     net_color: string,
+     *     active_tag_label: string,
+     *     active_tag_color: string
      * }
      */
     #[Computed]
@@ -277,11 +295,26 @@ class FinancialReportPage extends Page
                 'total_expense' => $this->formatRupiah('0.0000'),
                 'net_profit' => $this->formatRupiah('0.0000'),
                 'net_color' => 'success',
+                'active_tag_label' => 'Semua Tag / Gabungan',
+                'active_tag_color' => 'gray',
             ];
         }
 
         [$startDate, $endDate] = $this->resolveDateRange();
-        $report = app(FinancialReportService::class)->getProfitAndLoss($tenant, $startDate, $endDate);
+        $selectedTagId = $this->resolveSelectedTagId();
+        $selectedTag = $selectedTagId !== null
+            ? Tag::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $tenant->getKey())
+                ->find($selectedTagId)
+            : null;
+
+        $report = app(FinancialReportService::class)->getProfitAndLoss(
+            company: $tenant,
+            startDate: $startDate,
+            endDate: $endDate,
+            tagId: $selectedTag?->getKey(),
+        );
 
         $revenues = array_map(fn (array $row): array => [
             'code' => $row['code'],
@@ -304,6 +337,8 @@ class FinancialReportPage extends Page
             'total_expense' => $this->formatRupiah($report->totalExpense),
             'net_profit' => $this->formatRupiah($report->netProfit),
             'net_color' => $isProfit ? 'success' : 'danger',
+            'active_tag_label' => $selectedTag instanceof Tag ? 'Divisi: '.$selectedTag->name : 'Semua Tag / Gabungan',
+            'active_tag_color' => $selectedTag instanceof Tag ? ($selectedTag->color ?: 'primary') : 'gray',
         ];
     }
 
@@ -449,6 +484,22 @@ class FinancialReportPage extends Page
         $end = (string) ($this->data['end_date'] ?? now()->endOfMonth()->toDateString());
 
         return [$start, $end];
+    }
+
+    /**
+     * Resolve optional Tag / Division filter ID from the live form state.
+     */
+    private function resolveSelectedTagId(): ?int
+    {
+        $raw = $this->data['tag_id'] ?? null;
+
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        $tagId = (int) $raw;
+
+        return $tagId > 0 ? $tagId : null;
     }
 
     /**

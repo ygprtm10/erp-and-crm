@@ -98,6 +98,7 @@ class CreateOrder extends CreateRecord
                 voucherCode: isset($data['voucher_code']) && trim((string) $data['voucher_code']) !== ''
                     ? trim((string) $data['voucher_code'])
                     : null,
+                tagIds: is_array($data['tag_ids'] ?? null) ? $data['tag_ids'] : [],
             );
         } catch (DomainException|InvalidArgumentException $exception) {
             Notification::make()

@@ -29,6 +29,7 @@ class JournalPostingService
      * Create a validated balanced draft journal with line items inside a transaction.
      *
      * @param  list<array{account_id: int, debit?: string|int|float, credit?: string|int|float, memo?: string|null}>  $items
+     * @param  array<int, int|string>  $tagIds
      */
     public function createDraftJournal(
         Company $company,
@@ -40,6 +41,7 @@ class JournalPostingService
         ?string $referenceType = null,
         ?int $referenceId = null,
         ?string $journalNumber = null,
+        array $tagIds = [],
     ): Journal {
         if ($branch instanceof Branch && (int) $branch->company_id !== (int) $company->getKey()) {
             throw new InvalidArgumentException('Branch does not belong to the specified company.');
@@ -64,6 +66,7 @@ class JournalPostingService
             $referenceType,
             $referenceId,
             $journalNumber,
+            $tagIds,
         ): Journal {
             $normalizedItems = $this->validateAndNormalizeItems((int) $company->getKey(), $items);
 
@@ -94,7 +97,11 @@ class JournalPostingService
                     ]);
             }
 
-            return $journal->load('items');
+            if ($tagIds !== []) {
+                $journal->syncCompanyTags($tagIds, dispatchEvent: false);
+            }
+
+            return $journal->load(['items', 'tags']);
         });
     }
 
@@ -144,6 +151,7 @@ class JournalPostingService
      * Create a journal entry and immediately post it inside a single database transaction.
      *
      * @param  list<array{account_id: int, debit?: string|int|float, credit?: string|int|float, memo?: string|null}>  $items
+     * @param  array<int, int|string>  $tagIds
      */
     public function createAndPostJournal(
         Company $company,
@@ -155,6 +163,7 @@ class JournalPostingService
         ?string $referenceType = null,
         ?int $referenceId = null,
         ?string $journalNumber = null,
+        array $tagIds = [],
     ): Journal {
         return DB::transaction(function () use (
             $company,
@@ -166,6 +175,7 @@ class JournalPostingService
             $referenceType,
             $referenceId,
             $journalNumber,
+            $tagIds,
         ): Journal {
             $draft = $this->createDraftJournal(
                 company: $company,
@@ -177,6 +187,7 @@ class JournalPostingService
                 referenceType: $referenceType,
                 referenceId: $referenceId,
                 journalNumber: $journalNumber,
+                tagIds: $tagIds,
             );
 
             return $this->postJournal($draft);
@@ -229,6 +240,7 @@ class JournalPostingService
                 : null;
 
             $descriptionSuffix = $reason !== null && trim($reason) !== '' ? ' ('.trim($reason).')' : '';
+            $originalTagIds = $lockedJournal->tags()->withoutGlobalScope('company')->pluck('tags.id')->map(static fn (mixed $id): int => (int) $id)->all();
 
             return $this->createAndPostJournal(
                 company: $company,
@@ -239,6 +251,7 @@ class JournalPostingService
                 createdBy: $voidedBy,
                 referenceType: Journal::class,
                 referenceId: $lockedJournal->getKey(),
+                tagIds: $originalTagIds,
             );
         });
     }

@@ -6,6 +6,7 @@ namespace Modules\Platform\Actions;
 
 use App\Models\Company;
 use InvalidArgumentException;
+use Modules\Core\Models\Tag;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\PaymentGatewayMode;
 use Modules\Platform\Models\CompanySetting;
@@ -43,6 +44,7 @@ class UpdateCompanySettingsAction
             'tax_rate' => bcadd((string) ($attributes['tax_rate'] ?? '0.00'), '0', 2),
             'timezone' => trim((string) ($attributes['timezone'] ?? 'Asia/Jakarta')),
             'invoice_prefix' => trim((string) ($attributes['invoice_prefix'] ?? 'INV-')),
+            'default_pos_tag_id' => $this->normalizeDefaultPosTagId($company, $attributes['default_pos_tag_id'] ?? null),
             'fonnte_token' => $fonnteToken !== '' ? $fonnteToken : null,
             'payment_gateway_mode' => $mode,
             'midtrans_is_production' => (bool) ($attributes['midtrans_is_production'] ?? false),
@@ -108,5 +110,32 @@ class UpdateCompanySettingsAction
         }
 
         return $minutes;
+    }
+
+    /**
+     * Validate that an optional default_pos_tag_id exists and belongs strictly to the target company.
+     */
+    private function normalizeDefaultPosTagId(Company $company, mixed $raw): ?int
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        $tagId = (int) $raw;
+        if ($tagId <= 0) {
+            return null;
+        }
+
+        $belongsToCompany = Tag::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->whereKey($tagId)
+            ->exists();
+
+        if (! $belongsToCompany) {
+            throw new InvalidArgumentException('Default POS tag must belong to the target company.');
+        }
+
+        return $tagId;
     }
 }

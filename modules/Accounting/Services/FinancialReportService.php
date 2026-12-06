@@ -85,15 +85,19 @@ class FinancialReportService
     }
 
     /**
-     * Compute the Profit & Loss statement from posted revenue and expense entries in the date range.
+     * Compute the Profit & Loss statement from posted revenue and expense entries in the date range, optionally filtered by Tag/Division.
+     *
+     * @param  int|array<int, int|string>|null  $tagId
      */
     public function getProfitAndLoss(
         Company $company,
         CarbonInterface|string $startDate,
         CarbonInterface|string $endDate,
+        int|array|null $tagId = null,
     ): ProfitAndLossReport {
         $start = $this->normalizeDate($startDate);
         $end = $this->normalizeDate($endDate);
+        $tagIds = $this->normalizeTagIds($tagId);
 
         $accounts = Account::query()
             ->withoutGlobalScope('company')
@@ -102,7 +106,7 @@ class FinancialReportService
             ->orderBy('code')
             ->get();
 
-        $postedSumsByAccount = $this->aggregatePostedItemsByAccount((int) $company->getKey(), $start, $end);
+        $postedSumsByAccount = $this->aggregatePostedItemsByAccount((int) $company->getKey(), $start, $end, $tagIds);
 
         $revenues = [];
         $expenses = [];
@@ -578,12 +582,17 @@ class FinancialReportService
     }
 
     /**
-     * Sum posted journal item debits and credits per account using bcmath precision.
+     * Sum posted journal item debits and credits per account using bcmath precision, with optional Tag/Division filtering.
      *
+     * @param  list<int>  $tagIds
      * @return array<int, array{debit: string, credit: string}>
      */
-    private function aggregatePostedItemsByAccount(int $companyId, string $startDate, string $endDate): array
-    {
+    private function aggregatePostedItemsByAccount(
+        int $companyId,
+        string $startDate,
+        string $endDate,
+        array $tagIds = [],
+    ): array {
         /** @var Collection<int, JournalItem> $items */
         $items = JournalItem::query()
             ->withoutGlobalScope('company')
@@ -593,9 +602,40 @@ class FinancialReportService
             ->where('acc_journals.status', JournalStatus::Posted->value)
             ->whereDate('acc_journals.journal_date', '>=', $startDate)
             ->whereDate('acc_journals.journal_date', '<=', $endDate)
+            ->when($tagIds !== [], static function ($query) use ($companyId, $tagIds): void {
+                /** Use EXISTS to avoid multiplying journal lines when multiple tags match a single journal. */
+                $query->whereExists(static function ($subQuery) use ($companyId, $tagIds): void {
+                    $subQuery->selectRaw('1')
+                        ->from('taggables')
+                        ->whereColumn('taggables.taggable_id', 'acc_journals.id')
+                        ->where('taggables.taggable_type', Journal::class)
+                        ->where('taggables.company_id', $companyId)
+                        ->whereIn('taggables.tag_id', $tagIds);
+                });
+            })
             ->get();
 
         return $this->accumulateItemsByAccount($items);
+    }
+
+    /**
+     * Normalize an optional single tag ID or list of tag IDs into a deduplicated list of positive integers.
+     *
+     * @param  int|array<int, int|string>|null  $tagId
+     * @return list<int>
+     */
+    private function normalizeTagIds(int|array|null $tagId): array
+    {
+        if ($tagId === null) {
+            return [];
+        }
+
+        $raw = is_array($tagId) ? $tagId : [$tagId];
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => (int) $id, $raw),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 
     /**

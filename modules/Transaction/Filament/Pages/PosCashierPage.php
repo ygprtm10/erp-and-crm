@@ -26,6 +26,7 @@ use Modules\Core\Models\Category;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\ProductVariant;
+use Modules\Core\Models\Tag;
 use Modules\Core\Services\PricingCalculatorService;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Models\CompanySetting;
@@ -89,6 +90,11 @@ class PosCashierPage extends Page
      * Optional selected customer contact ID.
      */
     public ?int $contactId = null;
+
+    /**
+     * Optional selected Tag / Division ID attached to POS orders (defaults to company_settings.default_pos_tag_id).
+     */
+    public ?int $selectedTagId = null;
 
     /**
      * Voucher input field value before validation.
@@ -232,6 +238,30 @@ class PosCashierPage extends Page
 
             $this->paymentAccountId = $cashAccountId !== null ? (int) $cashAccountId : null;
         }
+
+        if ($tenant instanceof Company) {
+            $defaultTagId = CompanySetting::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $tenant->getKey())
+                ->value('default_pos_tag_id');
+
+            $this->selectedTagId = $defaultTagId !== null ? (int) $defaultTagId : null;
+        }
+    }
+
+    /**
+     * Return active tenant Tag / Division options for the compact POS cashier selector.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function tagOptions(): array
+    {
+        return Tag::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->pluck('name', 'id')
+            ->all();
     }
 
     /**
@@ -1089,6 +1119,10 @@ class PosCashierPage extends Page
             ? Account::query()->where('type', AccountType::Asset->value)->find($this->paymentAccountId)
             : null;
 
+        $selectedTagIds = $this->selectedTagId !== null && $this->selectedTagId > 0
+            ? [$this->selectedTagId]
+            : [];
+
         try {
             if ($this->isOnlineMidtransMethod($this->paymentMethod)) {
                 $order = app(OrderCreationService::class)->createOrder(
@@ -1102,6 +1136,7 @@ class PosCashierPage extends Page
                     createdBy: $user,
                     notes: trim($this->orderNotes) !== '' ? trim($this->orderNotes) : null,
                     initialStatus: OrderStatus::Pending,
+                    tagIds: $selectedTagIds,
                 );
 
                 $generator = app(MidtransPaymentGeneratorService::class);
@@ -1155,6 +1190,7 @@ class PosCashierPage extends Page
                 createdBy: $user,
                 notes: trim($this->orderNotes) !== '' ? trim($this->orderNotes) : null,
                 initialStatus: OrderStatus::Completed,
+                tagIds: $selectedTagIds,
             );
 
             app(OrderPaymentService::class)->recordManualPayment(
