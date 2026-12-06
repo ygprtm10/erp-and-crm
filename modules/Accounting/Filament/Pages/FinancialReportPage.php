@@ -131,7 +131,7 @@ class FinancialReportPage extends Page
                             ->label('Tanggal Selesai')
                             ->required(),
                         Select::make('tag_id')
-                            ->label('Tag / Divisi (Laba Rugi)')
+                            ->label('Tag / Divisi (Laba Rugi & Aging)')
                             ->placeholder('Semua Tag / Gabungan')
                             ->nullable()
                             ->searchable()

@@ -471,6 +471,20 @@ class PurchaseBillResource extends Resource
     public static function getWorkflowActions(): array
     {
         return [
+            Action::make('printPdf')
+                ->label('Cetak PDF')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->color('gray')
+                ->url(static function (PurchaseBill $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.purchase-bill-pdf', [
+                        'company' => $companySlug,
+                        'purchaseBillId' => $record->getKey(),
+                    ]);
+                }, shouldOpenInNewTab: true),
             Action::make('recordPayment')
                 ->label('Catat Pembayaran')
                 ->icon(Heroicon::OutlinedBanknotes)
@@ -545,6 +559,12 @@ class PurchaseBillResource extends Resource
                         $action->halt();
                     }
                 }),
+            Action::make('createPurchaseReturn')
+                ->label('Buat Retur')
+                ->icon(Heroicon::OutlinedArrowUturnRight)
+                ->color('warning')
+                ->visible(static fn (PurchaseBill $record): bool => $record->status !== PurchaseBillStatus::Cancelled)
+                ->url(static fn (PurchaseBill $record): string => PurchaseReturnResource::getUrl('create', ['purchase_bill_id' => $record->getKey()])),
             Action::make('updateTags')
                 ->label('Ubah Tag / Divisi')
                 ->icon(Heroicon::OutlinedTag)

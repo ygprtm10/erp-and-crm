@@ -34,6 +34,7 @@ use Modules\Transaction\Enums\PaymentStatus;
  * @property string $discount_total
  * @property string $tax_total
  * @property string $grand_total
+ * @property string $returned_credit_amount
  * @property Carbon|null $due_date
  * @property string|null $notes
  */
@@ -69,6 +70,7 @@ class Order extends Model
         'discount_total',
         'tax_total',
         'grand_total',
+        'returned_credit_amount',
         'due_date',
         'notes',
     ];
@@ -88,6 +90,7 @@ class Order extends Model
             'discount_total' => 'decimal:4',
             'tax_total' => 'decimal:4',
             'grand_total' => 'decimal:4',
+            'returned_credit_amount' => 'decimal:4',
             'due_date' => 'date',
         ];
     }
@@ -154,5 +157,13 @@ class Order extends Model
     public function logs(): HasMany
     {
         return $this->hasMany(OrderLog::class, 'order_id');
+    }
+
+    /**
+     * Define sales returns recorded against this order.
+     */
+    public function salesReturns(): HasMany
+    {
+        return $this->hasMany(SalesReturn::class, 'order_id');
     }
 }

@@ -33,9 +33,12 @@ class SeedDefaultAccountsAction
             ['code' => '2103', 'name' => 'Utang BPJS', 'type' => AccountType::Liability, 'normal_balance' => NormalBalance::Credit],
             ['code' => '3101', 'name' => 'Modal Pemilik', 'type' => AccountType::Equity, 'normal_balance' => NormalBalance::Credit],
             ['code' => '4101', 'name' => 'Pendapatan Penjualan', 'type' => AccountType::Revenue, 'normal_balance' => NormalBalance::Credit],
+            ['code' => '4102', 'name' => 'Retur Penjualan', 'type' => AccountType::Revenue, 'normal_balance' => NormalBalance::Debit],
+            ['code' => '4201', 'name' => 'Pendapatan Selisih Stok', 'type' => AccountType::Revenue, 'normal_balance' => NormalBalance::Credit],
             ['code' => '5101', 'name' => 'Harga Pokok Penjualan (HPP)', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
             ['code' => '6101', 'name' => 'Beban Gaji', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
             ['code' => '6102', 'name' => 'Beban Operasional', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
+            ['code' => '6103', 'name' => 'Beban Selisih & Kerusakan Stok', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
         ];
 
         return DB::transaction(function () use ($company, $definitions): Collection {

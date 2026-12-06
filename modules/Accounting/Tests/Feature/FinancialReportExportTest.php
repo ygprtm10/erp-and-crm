@@ -101,4 +101,69 @@ class FinancialReportExportTest extends TestCase
 
         $this->get(FinancialReportPage::getUrl(['tenant' => $unsubscribedCompany]))->assertForbidden();
     }
+
+    /**
+     * Ensure protected HTTP export endpoints stream PDF & XLSX for Owner/FinanceAdmin (including P&L Tag filter and AR/AP Aging) and reject unauthorized roles & unsubscribed tenants (403).
+     */
+    public function test_http_export_routes_enforce_rbac_module_gating_and_filters(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $owner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
+        $financeAdmin = User::query()->where('email', 'keuangan.rusunawa@test.com')->firstOrFail();
+        $cashier = User::query()->where('email', 'kasir.rusunawa@test.com')->firstOrFail();
+        $warehouse = User::query()->where('email', 'gudang.rusunawa@test.com')->firstOrFail();
+        $otherOwner = User::query()->where('email', 'owner@test.com')->firstOrFail();
+
+        $warungTagId = \Modules\Core\Models\Tag::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $rusunawa->getKey())
+            ->where('slug', 'warung')
+            ->value('id');
+
+        $startDate = now()->startOfMonth()->toDateString();
+        $endDate = now()->endOfMonth()->toDateString();
+
+        $queries = [
+            ['report' => 'profit_and_loss', 'start_date' => $startDate, 'end_date' => $endDate],
+            ['report' => 'profit_and_loss', 'start_date' => $startDate, 'end_date' => $endDate, 'tag_id' => $warungTagId],
+            ['report' => 'receivables_aging', 'as_of_date' => $endDate, 'tag_id' => $warungTagId],
+            ['report' => 'payables_aging', 'as_of_date' => $endDate, 'tag_id' => $warungTagId],
+        ];
+
+        foreach ([$owner, $financeAdmin] as $allowedUser) {
+            foreach ($queries as $query) {
+                $pdfUrl = route('accounting.reports.export.pdf', array_merge(['company' => $rusunawa->slug], $query));
+                $pdfResp = $this->actingAs($allowedUser)->get($pdfUrl);
+                $pdfResp->assertOk();
+                $pdfResp->assertHeader('content-type', 'application/pdf');
+                $this->assertStringStartsWith('%PDF-', $pdfResp->streamedContent());
+
+                $excelUrl = route('accounting.reports.export.excel', array_merge(['company' => $rusunawa->slug], $query));
+                $excelResp = $this->actingAs($allowedUser)->get($excelUrl);
+                $excelResp->assertOk();
+                $excelResp->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                $this->assertStringStartsWith('PK', $excelResp->streamedContent());
+            }
+        }
+
+        /** Cashier, WarehouseStaff, and other-tenant owners must receive 403 Forbidden. */
+        $protectedPdf = route('accounting.reports.export.pdf', ['company' => $rusunawa->slug, 'report' => 'profit_and_loss']);
+        $protectedExcel = route('accounting.reports.export.excel', ['company' => $rusunawa->slug, 'report' => 'receivables_aging']);
+
+        foreach ([$cashier, $warehouse, $otherOwner] as $deniedUser) {
+            $this->actingAs($deniedUser)->get($protectedPdf)->assertForbidden();
+            $this->actingAs($deniedUser)->get($protectedExcel)->assertForbidden();
+        }
+
+        /** Tenant without accounting module must receive 403 Forbidden even for its Owner. */
+        $noAccOwner = User::factory()->create(['is_super_admin' => false]);
+        $noAccCompany = Company::factory()->create(['slug' => 'tenant-no-acc-http-export']);
+        $noAccCompany->users()->attach($noAccOwner->getKey(), ['is_owner' => true]);
+
+        $this->actingAs($noAccOwner)
+            ->get(route('accounting.reports.export.pdf', ['company' => $noAccCompany->slug, 'report' => 'profit_and_loss']))
+            ->assertForbidden();
+    }
 }

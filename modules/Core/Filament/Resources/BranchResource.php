@@ -65,7 +65,7 @@ class BranchResource extends Resource
     /**
      * Sort order inside the Produk & Inventori navigation group.
      */
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     /**
      * Define the create/edit form schema for Branch records.

@@ -61,7 +61,18 @@
                     </p>
                 </div>
 
-                <div class="flex shrink-0 items-center gap-2">
+                <div class="flex shrink-0 flex-wrap items-center gap-2">
+                    <x-filament::button
+                        tag="a"
+                        :href="$this->invoicePdfUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        color="gray"
+                        size="sm"
+                        icon="heroicon-m-document-arrow-down"
+                    >
+                        Unduh Invoice PDF
+                    </x-filament::button>
                     <x-filament::badge :color="$this->orderSummary['payment_badge_color']" size="lg">
                         {{ $this->orderSummary['payment_status_label'] }}
                     </x-filament::badge>

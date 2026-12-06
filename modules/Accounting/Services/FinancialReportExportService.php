@@ -148,8 +148,8 @@ class FinancialReportExportService
      *     status_is_positive: bool,
      *     pdf_sections: list<array{heading: string, columns: list<string>, right_align_from: int, rows: list<list<string>>, total_row: list<string>|null}>,
      *     pdf_summary_rows: list<array{label: string, value: string}>,
-     *     excel_sections: list<array{heading: string, columns: list<string>, rows: list<list<string|float>>, total_row: list<string|float>|null}>,
-     *     excel_summary_rows: list<list<string|float>>
+     *     excel_sections: list<array{heading: string, columns: list<string>, rows: list<list<string>>, total_row: list<string>|null}>,
+     *     excel_summary_rows: list<list<string>>
      * }
      */
     private function buildDataset(
@@ -188,6 +188,12 @@ class FinancialReportExportService
         $title = $isReceivables ? 'Laporan Umur Piutang (AR Aging)' : 'Laporan Umur Utang (AP Aging)';
         $entityHeader = $isReceivables ? 'Pelanggan' : 'Supplier';
 
+        $tagName = $this->resolveTagName($company, $tagId);
+        $periodLabel = 'Per Tanggal '.$asOfDate->format('d M Y');
+        if ($tagName !== null) {
+            $periodLabel .= ' • Tag / Divisi: '.$tagName;
+        }
+
         $pdfRows = array_map(fn (array $row): array => [
             $row['contact_name'],
             $this->formatRupiah($row['current']),
@@ -200,12 +206,12 @@ class FinancialReportExportService
 
         $excelRows = array_map(fn (array $row): array => [
             $row['contact_name'],
-            $this->toFloat($row['current']),
-            $this->toFloat($row['days_1_30']),
-            $this->toFloat($row['days_31_60']),
-            $this->toFloat($row['days_61_90']),
-            $this->toFloat($row['days_over_90']),
-            $this->toFloat($row['total']),
+            $this->formatExcelDecimal($row['current']),
+            $this->formatExcelDecimal($row['days_1_30']),
+            $this->formatExcelDecimal($row['days_31_60']),
+            $this->formatExcelDecimal($row['days_61_90']),
+            $this->formatExcelDecimal($row['days_over_90']),
+            $this->formatExcelDecimal($row['total']),
         ], $report['rows']);
 
         $totals = $report['totals'];
@@ -214,7 +220,7 @@ class FinancialReportExportService
             'company_name' => $company->name,
             'report_title' => $title,
             'file_slug' => $isReceivables ? 'umur-piutang' : 'umur-utang',
-            'period_label' => 'Per Tanggal '.$asOfDate->format('d M Y'),
+            'period_label' => $periodLabel,
             'generated_at_label' => now()->format('d M Y H:i'),
             'status_badge_label' => 'Total: '.$this->formatRupiah($totals['total']),
             'status_is_positive' => true,
@@ -240,12 +246,12 @@ class FinancialReportExportService
                 'rows' => $excelRows,
                 'total_row' => [
                     'Total Keseluruhan',
-                    $this->toFloat($totals['current']),
-                    $this->toFloat($totals['days_1_30']),
-                    $this->toFloat($totals['days_31_60']),
-                    $this->toFloat($totals['days_61_90']),
-                    $this->toFloat($totals['days_over_90']),
-                    $this->toFloat($totals['total']),
+                    $this->formatExcelDecimal($totals['current']),
+                    $this->formatExcelDecimal($totals['days_1_30']),
+                    $this->formatExcelDecimal($totals['days_31_60']),
+                    $this->formatExcelDecimal($totals['days_61_90']),
+                    $this->formatExcelDecimal($totals['days_over_90']),
+                    $this->formatExcelDecimal($totals['total']),
                 ],
             ]],
             'excel_summary_rows' => [],
@@ -272,9 +278,9 @@ class FinancialReportExportService
         $excelRows = array_map(fn (array $row): array => [
             $row['code'],
             $row['name'],
-            $this->toFloat($row['total_debit']),
-            $this->toFloat($row['total_credit']),
-            $this->toFloat($row['ending_balance']),
+            $this->formatExcelDecimal($row['total_debit']),
+            $this->formatExcelDecimal($row['total_credit']),
+            $this->formatExcelDecimal($row['ending_balance']),
         ], $report->rows);
 
         return [
@@ -297,7 +303,7 @@ class FinancialReportExportService
                 'heading' => 'Daftar Saldo Akun Buku Besar',
                 'columns' => ['Kode', 'Nama Akun', 'Debit (IDR)', 'Kredit (IDR)', 'Saldo Akhir (IDR)'],
                 'rows' => $excelRows,
-                'total_row' => ['Total Keseluruhan', '', $this->toFloat($report->totalDebit), $this->toFloat($report->totalCredit), ''],
+                'total_row' => ['Total Keseluruhan', '', $this->formatExcelDecimal($report->totalDebit), $this->formatExcelDecimal($report->totalCredit), ''],
             ]],
             'excel_summary_rows' => [],
         ];
@@ -333,8 +339,8 @@ class FinancialReportExportService
         $pdfRevenues = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->formatRupiah($row['amount'])], $report->revenues);
         $pdfExpenses = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->formatRupiah($row['amount'])], $report->expenses);
 
-        $excelRevenues = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->toFloat($row['amount'])], $report->revenues);
-        $excelExpenses = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->toFloat($row['amount'])], $report->expenses);
+        $excelRevenues = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->formatExcelDecimal($row['amount'])], $report->revenues);
+        $excelExpenses = array_map(fn (array $row): array => [$row['code'], $row['name'], $this->formatExcelDecimal($row['amount'])], $report->expenses);
 
         return [
             'company_name' => $company->name,
@@ -368,17 +374,17 @@ class FinancialReportExportService
                     'heading' => 'Pendapatan (Revenue)',
                     'columns' => ['Kode', 'Nama Akun', 'Nominal (IDR)'],
                     'rows' => $excelRevenues,
-                    'total_row' => ['Total Pendapatan', '', $this->toFloat($report->totalRevenue)],
+                    'total_row' => ['Total Pendapatan', '', $this->formatExcelDecimal($report->totalRevenue)],
                 ],
                 [
                     'heading' => 'Beban & HPP (Expenses)',
                     'columns' => ['Kode', 'Nama Akun', 'Nominal (IDR)'],
                     'rows' => $excelExpenses,
-                    'total_row' => ['Total Beban & HPP', '', $this->toFloat($report->totalExpense)],
+                    'total_row' => ['Total Beban & HPP', '', $this->formatExcelDecimal($report->totalExpense)],
                 ],
             ],
             'excel_summary_rows' => [
-                ['Laba / Rugi Bersih (IDR)', '', $this->toFloat($report->netProfit)],
+                ['Laba / Rugi Bersih (IDR)', '', $this->formatExcelDecimal($report->netProfit)],
             ],
         ];
     }
@@ -397,7 +403,7 @@ class FinancialReportExportService
             $rows,
         );
         $mapExcel = fn (array $rows): array => array_map(
-            fn (array $row): array => [$row['code'], $row['name'], $this->toFloat($row['amount'])],
+            fn (array $row): array => [$row['code'], $row['name'], $this->formatExcelDecimal($row['amount'])],
             $rows,
         );
 
@@ -441,24 +447,24 @@ class FinancialReportExportService
                     'heading' => 'Aset (Assets)',
                     'columns' => ['Kode', 'Nama Akun', 'Saldo (IDR)'],
                     'rows' => $mapExcel($report['assets']),
-                    'total_row' => ['Total Aset', '', $this->toFloat($report['total_assets'])],
+                    'total_row' => ['Total Aset', '', $this->formatExcelDecimal($report['total_assets'])],
                 ],
                 [
                     'heading' => 'Kewajiban (Liabilities)',
                     'columns' => ['Kode', 'Nama Akun', 'Saldo (IDR)'],
                     'rows' => $mapExcel($report['liabilities']),
-                    'total_row' => ['Total Kewajiban', '', $this->toFloat($report['total_liabilities'])],
+                    'total_row' => ['Total Kewajiban', '', $this->formatExcelDecimal($report['total_liabilities'])],
                 ],
                 [
                     'heading' => 'Ekuitas & Laba Berjalan (Equity)',
                     'columns' => ['Kode', 'Nama Akun', 'Saldo (IDR)'],
                     'rows' => $mapExcel($report['equity']),
-                    'total_row' => ['Total Ekuitas', '', $this->toFloat($report['total_equity'])],
+                    'total_row' => ['Total Ekuitas', '', $this->formatExcelDecimal($report['total_equity'])],
                 ],
             ],
             'excel_summary_rows' => [
-                ['Total Aset (IDR)', '', $this->toFloat($report['total_assets'])],
-                ['Total Kewajiban + Ekuitas (IDR)', '', $this->toFloat($report['total_liabilities_and_equity'])],
+                ['Total Aset (IDR)', '', $this->formatExcelDecimal($report['total_assets'])],
+                ['Total Kewajiban + Ekuitas (IDR)', '', $this->formatExcelDecimal($report['total_liabilities_and_equity'])],
             ],
         ];
     }
@@ -477,7 +483,7 @@ class FinancialReportExportService
             $items,
         );
         $mapExcel = fn (array $items): array => array_map(
-            fn (array $row): array => [$row['code'], $row['name'], $this->toFloat($row['amount'])],
+            fn (array $row): array => [$row['code'], $row['name'], $this->formatExcelDecimal($row['amount'])],
             $items,
         );
 
@@ -522,47 +528,82 @@ class FinancialReportExportService
                     'heading' => 'Aktivitas Operasi (Operating Activities)',
                     'columns' => ['Kode', 'Keterangan Akun', 'Arus Kas (IDR)'],
                     'rows' => $mapExcel($report['operating']['items']),
-                    'total_row' => ['Arus Kas Bersih Aktivitas Operasi', '', $this->toFloat($report['operating']['net_total'])],
+                    'total_row' => ['Arus Kas Bersih Aktivitas Operasi', '', $this->formatExcelDecimal($report['operating']['net_total'])],
                 ],
                 [
                     'heading' => 'Aktivitas Investasi (Investing Activities)',
                     'columns' => ['Kode', 'Keterangan Akun', 'Arus Kas (IDR)'],
                     'rows' => $mapExcel($report['investing']['items']),
-                    'total_row' => ['Arus Kas Bersih Aktivitas Investasi', '', $this->toFloat($report['investing']['net_total'])],
+                    'total_row' => ['Arus Kas Bersih Aktivitas Investasi', '', $this->formatExcelDecimal($report['investing']['net_total'])],
                 ],
                 [
                     'heading' => 'Aktivitas Pendanaan (Financing Activities)',
                     'columns' => ['Kode', 'Keterangan Akun', 'Arus Kas (IDR)'],
                     'rows' => $mapExcel($report['financing']['items']),
-                    'total_row' => ['Arus Kas Bersih Aktivitas Pendanaan', '', $this->toFloat($report['financing']['net_total'])],
+                    'total_row' => ['Arus Kas Bersih Aktivitas Pendanaan', '', $this->formatExcelDecimal($report['financing']['net_total'])],
                 ],
             ],
             'excel_summary_rows' => [
-                ['Saldo Kas Awal Periode (IDR)', '', $this->toFloat($report['opening_cash_balance'])],
-                ['Perubahan Kas Bersih (IDR)', '', $this->toFloat($report['net_cash_change'])],
-                ['Saldo Kas Akhir Periode (IDR)', '', $this->toFloat($report['closing_cash_balance'])],
+                ['Saldo Kas Awal Periode (IDR)', '', $this->formatExcelDecimal($report['opening_cash_balance'])],
+                ['Perubahan Kas Bersih (IDR)', '', $this->formatExcelDecimal($report['net_cash_change'])],
+                ['Saldo Kas Akhir Periode (IDR)', '', $this->formatExcelDecimal($report['closing_cash_balance'])],
             ],
         ];
     }
 
     /**
-     * Format a bcmath decimal string as an Indonesian Rupiah display string.
+     * Resolve an active tenant Tag name strictly scoped to the given company.
      */
-    private function formatRupiah(string $amount): string
+    private function resolveTagName(Company $company, ?int $tagId): ?string
     {
-        $isNegative = str_starts_with($amount, '-');
-        $absolute = $isNegative ? substr($amount, 1) : $amount;
-        $formatted = 'Rp '.number_format((float) $absolute, 2, ',', '.');
+        if ($tagId === null || $tagId <= 0) {
+            return null;
+        }
 
-        return $isNegative ? '-'.$formatted : $formatted;
+        $name = Tag::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->whereKey($tagId)
+            ->value('name');
+
+        return is_string($name) && trim($name) !== '' ? trim($name) : null;
     }
 
     /**
-     * Convert a decimal string cleanly to a 2-decimal float for numeric Excel cells.
+     * Format a bcmath decimal string as an Indonesian Rupiah display string without float conversion.
      */
-    private function toFloat(string $amount): float
+    private function formatRupiah(string $amount): string
     {
-        return round((float) $amount, 2);
+        $trimmed = trim($amount);
+        if (! preg_match('/^-?\d+(\.\d+)?$/', $trimmed)) {
+            return 'Rp 0,00';
+        }
+
+        $isNegative = str_starts_with($trimmed, '-');
+        $unsigned = $isNegative ? substr($trimmed, 1) : $trimmed;
+        $rounded = bcadd($unsigned, '0.005', 2);
+        [$intPart, $decPart] = explode('.', $rounded);
+        $groupedInt = strrev(implode('.', str_split(strrev($intPart), 3)));
+        $formatted = "Rp {$groupedInt},{$decPart}";
+
+        return ($isNegative && bccomp($rounded, '0.00', 2) > 0) ? '-'.$formatted : $formatted;
+    }
+
+    /**
+     * Format a bcmath decimal string to exact 2-decimal precision for Excel cells without float casts.
+     */
+    private function formatExcelDecimal(string $amount): string
+    {
+        $trimmed = trim($amount);
+        if (! preg_match('/^-?\d+(\.\d+)?$/', $trimmed)) {
+            return '0.00';
+        }
+
+        $isNegative = str_starts_with($trimmed, '-');
+        $unsigned = $isNegative ? substr($trimmed, 1) : $trimmed;
+        $rounded = bcadd($unsigned, '0.005', 2);
+
+        return ($isNegative && bccomp($rounded, '0.00', 2) > 0) ? '-'.$rounded : $rounded;
     }
 }
 

@@ -255,6 +255,18 @@ class PublicOrderPaymentPage extends Page
     }
 
     /**
+     * Return the public guest download URL for the privacy-safe Sales Invoice PDF.
+     */
+    #[Computed]
+    public function invoicePdfUrl(): string
+    {
+        return route('transaction.public.order-pdf', [
+            'companySlug' => $this->companySlug,
+            'orderNumber' => $this->orderNumber,
+        ]);
+    }
+
+    /**
      * Resolve privacy-safe order header, line items, totals, confirmed payments, and proof history in tenant timezone.
      *
      * @return array{
@@ -350,7 +362,8 @@ class PublicOrderPaymentPage extends Page
         }
 
         $grandTotal = bcadd((string) $order->grand_total, '0', 4);
-        $remainingRaw = bcsub($grandTotal, $paidTotal, 4);
+        $returnedCredit = bcadd((string) ($order->returned_credit_amount ?? '0.0000'), '0', 4);
+        $remainingRaw = bcsub($grandTotal, bcadd($paidTotal, $returnedCredit, 4), 4);
         if (bccomp($remainingRaw, '0.0000', 4) < 0) {
             $remainingRaw = '0.0000';
         }

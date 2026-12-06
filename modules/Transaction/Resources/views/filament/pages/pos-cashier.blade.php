@@ -167,6 +167,60 @@
             x-on:open-midtrans-snap.window="handleSnapEvent($event.detail)"
         >
 
+        @if ($this->lastCompletedOrder !== null)
+            <!-- Completed POS transaction receipt banner with direct 80mm and 58mm thermal print buttons -->
+            <div class="mb-5">
+                <x-filament::section>
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <x-filament::badge color="success" icon="heroicon-m-check-circle">
+                                Transaksi Berhasil
+                            </x-filament::badge>
+                            <span class="font-mono text-sm font-semibold text-gray-950 dark:text-white">
+                                {{ $this->lastCompletedOrder['order_number'] }}
+                            </span>
+                            <span class="text-sm font-bold tabular-nums text-gray-950 dark:text-white">
+                                {{ $this->lastCompletedOrder['formatted_total'] }}
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-filament::button
+                                tag="a"
+                                :href="$this->lastCompletedOrder['receipt_url_80']"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                color="primary"
+                                size="sm"
+                                icon="heroicon-m-printer"
+                            >
+                                Cetak Struk (80mm)
+                            </x-filament::button>
+                            <x-filament::button
+                                tag="a"
+                                :href="$this->lastCompletedOrder['receipt_url_58']"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                color="gray"
+                                size="sm"
+                                icon="heroicon-m-printer"
+                            >
+                                Struk 58mm
+                            </x-filament::button>
+                            <x-filament::button
+                                type="button"
+                                wire:click="dismissLastCompletedOrder"
+                                color="gray"
+                                size="sm"
+                                icon="heroicon-m-x-mark"
+                            >
+                                Tutup
+                            </x-filament::button>
+                        </div>
+                    </div>
+                </x-filament::section>
+            </div>
+        @endif
+
         <!-- Pending Midtrans online payment status panel (auto-hidden once paid) with live countdown and single-row actions -->
         @if ($this->pendingQrisPayment !== null && ! ($this->pendingQrisPayment['is_paid'] ?? false))
             <div

@@ -34,6 +34,7 @@ use Modules\Transaction\Enums\PurchaseBillStatus;
  * @property string $tax_amount
  * @property string $grand_total
  * @property string $paid_amount
+ * @property string $returned_credit_amount
  * @property int|null $expense_account_id
  * @property string|null $notes
  * @property int|null $created_by
@@ -70,6 +71,7 @@ class PurchaseBill extends Model
         'tax_amount',
         'grand_total',
         'paid_amount',
+        'returned_credit_amount',
         'expense_account_id',
         'notes',
         'created_by',
@@ -91,15 +93,17 @@ class PurchaseBill extends Model
             'tax_amount' => 'decimal:4',
             'grand_total' => 'decimal:4',
             'paid_amount' => 'decimal:4',
+            'returned_credit_amount' => 'decimal:4',
         ];
     }
 
     /**
-     * Compute remaining unpaid balance on this bill using strict bcmath precision.
+     * Compute remaining unpaid balance on this bill net of payments and credit returns using strict bcmath precision.
      */
     public function remainingAmount(): string
     {
-        $remaining = bcsub((string) $this->grand_total, (string) $this->paid_amount, 4);
+        $settled = bcadd((string) $this->paid_amount, (string) ($this->returned_credit_amount ?? '0.0000'), 4);
+        $remaining = bcsub((string) $this->grand_total, $settled, 4);
 
         return bccomp($remaining, '0.0000', 4) > 0 ? $remaining : '0.0000';
     }
@@ -170,6 +174,14 @@ class PurchaseBill extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(PurchasePayment::class, 'purchase_bill_id');
+    }
+
+    /**
+     * Define supplier purchase returns recorded against this Purchase Bill.
+     */
+    public function purchaseReturns(): HasMany
+    {
+        return $this->hasMany(PurchaseReturn::class, 'purchase_bill_id');
     }
 }
 

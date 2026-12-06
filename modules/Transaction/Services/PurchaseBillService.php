@@ -340,7 +340,8 @@ class PurchaseBillService
                 ]);
 
             $newPaidAmount = bcadd((string) $lockedBill->paid_amount, $amount, self::MONEY_SCALE);
-            $newStatus = bccomp($newPaidAmount, (string) $lockedBill->grand_total, self::MONEY_SCALE) >= 0
+            $totalSettled = bcadd($newPaidAmount, (string) ($lockedBill->returned_credit_amount ?? '0.0000'), self::MONEY_SCALE);
+            $newStatus = bccomp($totalSettled, (string) $lockedBill->grand_total, self::MONEY_SCALE) >= 0
                 ? PurchaseBillStatus::Paid
                 : PurchaseBillStatus::Partial;
 

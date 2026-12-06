@@ -64,12 +64,12 @@ class SidebarNavigationAuditTest extends TestCase
 
         /** Assert exact Kledo navigation groups and ordered Indonesian labels. */
         $expectedGroups = [
-            'Penjualan' => ['Penawaran Penjualan', 'Tagihan Penjualan', 'Transaksi Berulang', 'Verifikasi Pembayaran'],
-            'Pembelian' => ['Pesanan Pembelian', 'Tagihan Pembelian'],
+            'Penjualan' => ['Penawaran Penjualan', 'Tagihan Penjualan', 'Transaksi Berulang', 'Verifikasi Pembayaran', 'Retur Penjualan'],
+            'Pembelian' => ['Pesanan Pembelian', 'Tagihan Pembelian', 'Retur Pembelian'],
             'Kasir POS' => ['Buka Kasir POS', 'Shift Kasir'],
             'Biaya' => ['Biaya & Pengeluaran'],
             'Kas & Bank' => ['Kas & Bank'],
-            'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
+            'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Penyesuaian Stok', 'Cabang & Gudang', 'Voucher & Promo'],
             'Kontak' => ['Kontak'],
             'Akuntansi & Laporan' => ['Daftar Akun (COA)', 'Jurnal Umum', 'Laporan Keuangan'],
             'Langganan & Pengaturan' => ['Paket & Modul Aktif', 'Pengaturan Perusahaan', 'Rekening & QRIS Manual', 'Log Notifikasi WhatsApp', 'Tag / Divisi', 'Kelola Staf'],
@@ -121,18 +121,18 @@ class SidebarNavigationAuditTest extends TestCase
 
         /** Assert Penjualan, Pembelian, Biaya, Kas & Bank, Produk & Inventori, Kontak, Akuntansi & Laporan appear without Kasir POS. */
         $this->assertSame(
-            ['Penawaran Penjualan', 'Tagihan Penjualan', 'Transaksi Berulang', 'Verifikasi Pembayaran'],
+            ['Penawaran Penjualan', 'Tagihan Penjualan', 'Transaksi Berulang', 'Verifikasi Pembayaran', 'Retur Penjualan'],
             array_keys($navigation['Penjualan'] ?? []),
         );
         $this->assertSame(
-            ['Pesanan Pembelian', 'Tagihan Pembelian'],
+            ['Pesanan Pembelian', 'Tagihan Pembelian', 'Retur Pembelian'],
             array_keys($navigation['Pembelian'] ?? []),
         );
         $this->assertArrayNotHasKey('Kasir POS', $navigation);
         $this->assertSame(['Biaya & Pengeluaran'], array_keys($navigation['Biaya'] ?? []));
         $this->assertSame(['Kas & Bank'], array_keys($navigation['Kas & Bank'] ?? []));
         $this->assertSame(
-            ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
+            ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Penyesuaian Stok', 'Cabang & Gudang', 'Voucher & Promo'],
             array_keys($navigation['Produk & Inventori'] ?? []),
         );
         $this->assertSame(['Kontak'], array_keys($navigation['Kontak'] ?? []));

@@ -740,6 +740,36 @@ class OrderResource extends Resource
                         $action->halt();
                     }
                 }),
+            Action::make('printPdf')
+                ->label('Cetak PDF')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->color('gray')
+                ->url(static function (Order $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.order-pdf', [
+                        'company' => $companySlug,
+                        'orderId' => $record->getKey(),
+                    ]);
+                }, shouldOpenInNewTab: true),
+            Action::make('printPosReceipt')
+                ->label('Cetak Struk')
+                ->icon(Heroicon::OutlinedReceiptPercent)
+                ->color('info')
+                ->visible(static fn (Order $record): bool => $record->channel === OrderChannel::Pos)
+                ->url(static function (Order $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.pos-receipt', [
+                        'company' => $companySlug,
+                        'orderId' => $record->getKey(),
+                        'width' => 80,
+                    ]);
+                }, shouldOpenInNewTab: true),
             Action::make('copyPaymentLink')
                 ->label('Salin Link Bayar & Konfirmasi')
                 ->icon(Heroicon::OutlinedLink)
@@ -765,6 +795,12 @@ class OrderResource extends Resource
                         ], panel: 'pay'),
                     ]);
                 }),
+            Action::make('createSalesReturn')
+                ->label('Buat Retur')
+                ->icon(Heroicon::OutlinedArrowUturnLeft)
+                ->color('warning')
+                ->visible(static fn (Order $record): bool => $record->order_status !== OrderStatus::Cancelled)
+                ->url(static fn (Order $record): string => SalesReturnResource::getUrl('create', ['order_id' => $record->getKey()])),
             Action::make('updateTags')
                 ->label('Ubah Tag / Divisi')
                 ->icon(Heroicon::OutlinedTag)
@@ -929,7 +965,8 @@ class OrderResource extends Resource
             $paidTotal = bcadd($paidTotal, (string) $amount, 4);
         }
 
-        $remaining = bcsub((string) $record->grand_total, $paidTotal, 4);
+        $settled = bcadd($paidTotal, (string) ($record->returned_credit_amount ?? '0.0000'), 4);
+        $remaining = bcsub((string) $record->grand_total, $settled, 4);
 
         return bccomp($remaining, '0.0000', 4) > 0 ? $remaining : '0.0000';
     }

@@ -422,6 +422,20 @@ class PurchaseOrderResource extends Resource
     public static function getWorkflowActions(): array
     {
         return [
+            Action::make('printPdf')
+                ->label('Cetak PDF')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->color('gray')
+                ->url(static function (PurchaseOrder $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.purchase-order-pdf', [
+                        'company' => $companySlug,
+                        'purchaseOrderId' => $record->getKey(),
+                    ]);
+                }, shouldOpenInNewTab: true),
             Action::make('markAsSent')
                 ->label('Tandai Terkirim')
                 ->icon(Heroicon::OutlinedPaperAirplane)

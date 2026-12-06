@@ -493,7 +493,8 @@ class FinancialReportService
                 $paidSum = bcadd($paidSum, (string) $payment->amount, self::MONEY_SCALE);
             }
 
-            $remaining = bcsub((string) $order->grand_total, $paidSum, self::MONEY_SCALE);
+            $settled = bcadd($paidSum, (string) ($order->returned_credit_amount ?? '0.0000'), self::MONEY_SCALE);
+            $remaining = bcsub((string) $order->grand_total, $settled, self::MONEY_SCALE);
             if (bccomp($remaining, '0.0000', self::MONEY_SCALE) <= 0) {
                 continue;
             }

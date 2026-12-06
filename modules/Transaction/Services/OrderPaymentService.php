@@ -99,9 +99,13 @@ class OrderPaymentService
 
             $existingPaid = $this->sumPaidPayments((int) $lockedOrder->getKey());
             $newTotalPaid = bcadd($existingPaid, $normalizedAmount, self::MONEY_SCALE);
-            $grandTotal = bcadd((string) $lockedOrder->grand_total, '0', self::MONEY_SCALE);
+            $returnedCredit = bcadd((string) ($lockedOrder->returned_credit_amount ?? '0.0000'), '0', self::MONEY_SCALE);
+            $payableTotal = bcsub(bcadd((string) $lockedOrder->grand_total, '0', self::MONEY_SCALE), $returnedCredit, self::MONEY_SCALE);
+            if (bccomp($payableTotal, '0.0000', self::MONEY_SCALE) < 0) {
+                $payableTotal = '0.0000';
+            }
 
-            if (bccomp($newTotalPaid, $grandTotal, self::MONEY_SCALE) > 0) {
+            if (bccomp($newTotalPaid, $payableTotal, self::MONEY_SCALE) > 0) {
                 throw new DomainException('Payment amount exceeds the remaining unpaid order balance.');
             }
 
@@ -122,7 +126,7 @@ class OrderPaymentService
                     'status' => PaymentTransactionStatus::Paid,
                 ]);
 
-            $isFullyPaid = bccomp($newTotalPaid, $grandTotal, self::MONEY_SCALE) >= 0;
+            $isFullyPaid = bccomp($newTotalPaid, $payableTotal, self::MONEY_SCALE) >= 0;
 
             $lockedOrder->update([
                 'payment_status' => $isFullyPaid ? PaymentStatus::Paid : PaymentStatus::Partial,

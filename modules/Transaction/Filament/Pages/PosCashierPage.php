@@ -180,6 +180,19 @@ class PosCashierPage extends Page
     public ?array $pendingQrisPayment = null;
 
     /**
+     * Most recently completed POS transaction summary exposing quick 58mm/80mm thermal receipt print links.
+     *
+     * @var array{
+     *     order_id: int,
+     *     order_number: string,
+     *     formatted_total: string,
+     *     receipt_url_80: string,
+     *     receipt_url_58: string
+     * }|null
+     */
+    public ?array $lastCompletedOrder = null;
+
+    /**
      * The Blade view rendered by this Filament page.
      */
     protected string $view = 'transaction::filament.pages.pos-cashier';
@@ -1213,6 +1226,7 @@ class PosCashierPage extends Page
                 notes: 'Settled via POS Cashier',
             );
 
+            $this->recordLastCompletedOrder($tenant, $order);
             $this->resetCheckoutCartState();
 
             Notification::make()
@@ -1284,6 +1298,7 @@ class PosCashierPage extends Page
             }
 
             $formattedTotal = $this->formatRupiah((string) $order->grand_total);
+            $this->recordLastCompletedOrder($tenant, $order);
             $this->pendingQrisPayment = null;
             $this->resetCheckoutCartState();
 
@@ -1380,6 +1395,38 @@ class PosCashierPage extends Page
     public function dismissQrisPanel(): void
     {
         $this->pendingQrisPayment = null;
+    }
+
+    /**
+     * Dismiss the completed transaction thermal receipt banner from the cashier workspace.
+     */
+    public function dismissLastCompletedOrder(): void
+    {
+        $this->lastCompletedOrder = null;
+    }
+
+    /**
+     * Store the latest paid POS order details and thermal receipt URLs for immediate cashier printing.
+     */
+    private function recordLastCompletedOrder(Company $tenant, Order $order): void
+    {
+        $this->lastCompletedOrder = [
+            'order_id' => (int) $order->getKey(),
+            'order_number' => $order->order_number,
+            'formatted_total' => $this->formatRupiah((string) $order->grand_total),
+            'receipt_url_80' => route('transaction.print.pos-receipt', [
+                'company' => $tenant->slug,
+                'orderId' => $order->getKey(),
+                'width' => 80,
+                'autoprint' => 1,
+            ]),
+            'receipt_url_58' => route('transaction.print.pos-receipt', [
+                'company' => $tenant->slug,
+                'orderId' => $order->getKey(),
+                'width' => 58,
+                'autoprint' => 1,
+            ]),
+        ];
     }
 
     /**

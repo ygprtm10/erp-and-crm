@@ -466,6 +466,20 @@ class SalesQuoteResource extends Resource
     public static function getWorkflowActions(): array
     {
         return [
+            Action::make('printPdf')
+                ->label('Cetak PDF')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->color('gray')
+                ->url(static function (SalesQuote $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.sales-quote-pdf', [
+                        'company' => $companySlug,
+                        'salesQuoteId' => $record->getKey(),
+                    ]);
+                }, shouldOpenInNewTab: true),
             Action::make('markAsSent')
                 ->label('Tandai Terkirim')
                 ->icon(Heroicon::OutlinedPaperAirplane)

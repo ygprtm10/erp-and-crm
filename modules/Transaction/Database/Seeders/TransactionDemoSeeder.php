@@ -10,10 +10,14 @@ use Illuminate\Database\Seeder;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Journal;
 use Modules\Accounting\Services\CashBankService;
+use Modules\Core\Enums\StockAdjustmentReason;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
+use Modules\Core\Models\InventoryStock;
 use Modules\Core\Models\ProductVariant;
+use Modules\Core\Models\StockAdjustment;
 use Modules\Core\Models\Tag;
+use Modules\Core\Services\StockAdjustmentService;
 use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentMethod;
@@ -492,6 +496,41 @@ class TransactionDemoSeeder extends Seeder
                     notes: 'Setoran kas warung ke rekening Bank',
                     tagIds: $warungTagIds,
                 );
+            }
+        }
+
+        /** 12. Seed 1 idempotent Stock Adjustment (1 damaged Sabun Mandi tagged Warung) for immediate Opname & Journal visibility. */
+        if ($sabunMandi instanceof ProductVariant) {
+            $adjustmentExists = StockAdjustment::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->where('adjustment_number', 'ADJ-RSN-001')
+                ->exists();
+
+            if (! $adjustmentExists) {
+                $currentQty = (string) (InventoryStock::query()
+                    ->withoutGlobalScope('company')
+                    ->where('company_id', $company->getKey())
+                    ->where('branch_id', $branch->getKey())
+                    ->where('product_variant_id', $sabunMandi->getKey())
+                    ->value('quantity') ?? '0.00');
+
+                if (bccomp($currentQty, '1.00', 2) >= 0) {
+                    app(StockAdjustmentService::class)->createAdjustment($company, $owner, [
+                        'branch_id' => (int) $branch->getKey(),
+                        'adjustment_number' => 'ADJ-RSN-001',
+                        'adjustment_date' => now()->toDateString(),
+                        'reason' => StockAdjustmentReason::Damaged->value,
+                        'notes' => '1 batang sabun mandi kemasan rusak saat pengecekan rak warung',
+                        'tag_ids' => $warungTagIds,
+                        'items' => [
+                            [
+                                'product_variant_id' => (int) $sabunMandi->getKey(),
+                                'counted_quantity' => bcsub($currentQty, '1.00', 2),
+                            ],
+                        ],
+                    ]);
+                }
             }
         }
     }

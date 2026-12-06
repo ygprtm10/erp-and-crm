@@ -26,6 +26,7 @@ use Modules\Accounting\Models\Account;
 use Modules\Core\Filament\Resources\ContactResource;
 use Modules\Core\Filament\Resources\InventoryStockResource;
 use Modules\Core\Filament\Resources\ProductResource;
+use Modules\Core\Filament\Resources\StockAdjustmentResource;
 use Modules\Core\Filament\Resources\TagResource;
 use Modules\Platform\Enums\CompanyRole;
 use Modules\Platform\Filament\Tenant\Pages\ActiveModulesPage;
@@ -38,8 +39,10 @@ use Modules\Transaction\Filament\Resources\PosShiftResource;
 use Modules\Transaction\Filament\Resources\PurchaseBillResource;
 use Modules\Transaction\Filament\Resources\PurchaseBillResource\Pages\ViewPurchaseBill;
 use Modules\Transaction\Filament\Resources\PurchaseOrderResource;
+use Modules\Transaction\Filament\Resources\PurchaseReturnResource;
 use Modules\Transaction\Filament\Resources\RecurringInvoiceResource;
 use Modules\Transaction\Filament\Resources\SalesQuoteResource;
+use Modules\Transaction\Filament\Resources\SalesReturnResource;
 use Modules\Transaction\Models\PurchaseBill;
 use Modules\Transaction\Services\PurchaseBillService;
 use Tests\TestCase;
@@ -94,7 +97,10 @@ class TenantRbacAuthorizationTest extends TestCase
             ActiveModulesPage::getUrl(panel: 'app', tenant: $rusunawa),
             CompanyStaffResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             InventoryStockResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            StockAdjustmentResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PurchaseBillResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            SalesReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            PurchaseReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
         ];
 
         foreach ($allowedUrls as $url) {
@@ -134,7 +140,7 @@ class TenantRbacAuthorizationTest extends TestCase
         $this->assertSame(
             [
                 '__ungrouped__' => ['Dashboard'],
-                'Penjualan' => ['Tagihan Penjualan', 'Verifikasi Pembayaran'],
+                'Penjualan' => ['Tagihan Penjualan', 'Verifikasi Pembayaran', 'Retur Penjualan'],
                 'Kasir POS' => ['Buka Kasir POS', 'Shift Kasir'],
                 'Kontak' => ['Kontak'],
             ],
@@ -146,6 +152,7 @@ class TenantRbacAuthorizationTest extends TestCase
             PosCashierPage::getUrl(panel: 'pos', tenant: $rusunawa),
             OrderResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PaymentVerificationResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            SalesReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PosShiftResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             ContactResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
         ];
@@ -163,7 +170,9 @@ class TenantRbacAuthorizationTest extends TestCase
             ExpenseResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PurchaseOrderResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PurchaseBillResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            PurchaseReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             InventoryStockResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            StockAdjustmentResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             SalesQuoteResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             RecurringInvoiceResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             CompanySettingsPage::getUrl(panel: 'app', tenant: $rusunawa),
@@ -195,11 +204,12 @@ class TenantRbacAuthorizationTest extends TestCase
             ->assertSee('Total Saldo Kas & Bank')
             ->assertSee('Laba Bersih Bulan Ini');
 
-        /** Sidebar must hide Buka Kasir POS, Stok & Inventori, and Owner settings/staff while keeping Shift Kasir & Tag / Divisi. */
+        /** Sidebar must hide Buka Kasir POS, Stok & Inventori, Penyesuaian Stok, and Owner settings/staff while keeping Shift Kasir & Tag / Divisi. */
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
         $this->assertSame(['Shift Kasir'], $navigation['Kasir POS'] ?? []);
         $this->assertSame(['Tag / Divisi'], $navigation['Langganan & Pengaturan'] ?? []);
         $this->assertNotContains('Stok & Inventori', $navigation['Produk & Inventori'] ?? []);
+        $this->assertNotContains('Penyesuaian Stok', $navigation['Produk & Inventori'] ?? []);
 
         $allowedUrls = [
             CashBankPage::getUrl(panel: 'app', tenant: $rusunawa),
@@ -207,7 +217,9 @@ class TenantRbacAuthorizationTest extends TestCase
             ExpenseResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             SalesQuoteResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             RecurringInvoiceResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            SalesReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PurchaseBillResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            PurchaseReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PosShiftResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             TagResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
         ];
@@ -240,6 +252,7 @@ class TenantRbacAuthorizationTest extends TestCase
         $forbiddenUrls = [
             PosCashierPage::getUrl(panel: 'pos', tenant: $rusunawa),
             InventoryStockResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            StockAdjustmentResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             CompanySettingsPage::getUrl(panel: 'app', tenant: $rusunawa),
             ActiveModulesPage::getUrl(panel: 'app', tenant: $rusunawa),
             CompanyStaffResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
@@ -275,8 +288,8 @@ class TenantRbacAuthorizationTest extends TestCase
         $this->assertSame(
             [
                 '__ungrouped__' => ['Dashboard'],
-                'Pembelian' => ['Pesanan Pembelian', 'Tagihan Pembelian'],
-                'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Cabang & Gudang', 'Voucher & Promo'],
+                'Pembelian' => ['Pesanan Pembelian', 'Tagihan Pembelian', 'Retur Pembelian'],
+                'Produk & Inventori' => ['Produk & Jasa', 'Kategori', 'Stok & Inventori', 'Penyesuaian Stok', 'Cabang & Gudang', 'Voucher & Promo'],
                 'Kontak' => ['Kontak'],
             ],
             $navigation,
@@ -284,9 +297,11 @@ class TenantRbacAuthorizationTest extends TestCase
 
         $allowedUrls = [
             InventoryStockResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            StockAdjustmentResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             ProductResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PurchaseOrderResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             PurchaseBillResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            PurchaseReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             ContactResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
         ];
 
@@ -300,6 +315,7 @@ class TenantRbacAuthorizationTest extends TestCase
             FinancialReportPage::getUrl(panel: 'app', tenant: $rusunawa),
             ExpenseResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             OrderResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
+            SalesReturnResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
             CompanySettingsPage::getUrl(panel: 'app', tenant: $rusunawa),
             CompanyStaffResource::getUrl('index', ['tenant' => $rusunawa], panel: 'app'),
         ];

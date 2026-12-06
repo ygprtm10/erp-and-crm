@@ -77,10 +77,10 @@ class TaggingAndProfitLossFilterTest extends TestCase
         $sewaPnl = $reportService->getProfitAndLoss($rusunawa, $startDate, $endDate, (int) $sewaKamarTag->getKey());
         $laundryPnl = $reportService->getProfitAndLoss($rusunawa, $startDate, $endDate, (int) $laundryTag->getKey());
 
-        /** Warung: POS-RSN-001 revenue = 2*22000 + 5*4000 + 2*5500 = 75000, COGS = 2*16000 + 5*2800 + 2*3500 = 53000, net = 22000. */
+        /** Warung: POS-RSN-001 revenue = 75000, COGS = 53000 + ADJ-RSN-001 damaged Sabun Mandi (3500) = 56500, net = 18500. */
         $this->assertSame('75000.0000', $warungPnl->totalRevenue);
-        $this->assertSame('53000.0000', $warungPnl->totalExpense);
-        $this->assertSame('22000.0000', $warungPnl->netProfit);
+        $this->assertSame('56500.0000', $warungPnl->totalExpense);
+        $this->assertSame('18500.0000', $warungPnl->netProfit);
 
         /** Sewa Kamar: INV-RSN-003 revenue = 2*950000 + 2*75000 = 2050000, EXP-RSN-001 = 1250000, net = 800000. */
         $this->assertSame('2050000.0000', $sewaPnl->totalRevenue);

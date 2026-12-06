@@ -40,13 +40,13 @@ class AccountIntegrityAndSeederTest extends TestCase
         $firstRun = $action->execute($company);
         $secondRun = $action->execute($company);
 
-        /** Assert exactly 12 system accounts exist with expected codes (without 1103 escrow wallet). */
-        $this->assertCount(12, $firstRun);
-        $this->assertCount(12, $secondRun);
-        $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+        /** Assert exactly 15 system accounts exist with expected codes (without 1103 escrow wallet). */
+        $this->assertCount(15, $firstRun);
+        $this->assertCount(15, $secondRun);
+        $this->assertSame(15, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
 
         $codes = Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->pluck('code')->all();
-        foreach (['1101', '1102', '1104', '1201', '2101', '2102', '2103', '3101', '4101', '5101', '6101', '6102'] as $expectedCode) {
+        foreach (['1101', '1102', '1104', '1201', '2101', '2102', '2103', '3101', '4101', '4102', '4201', '5101', '6101', '6102', '6103'] as $expectedCode) {
             $this->assertContains($expectedCode, $codes);
         }
         $this->assertNotContains('1103', $codes);
@@ -121,7 +121,7 @@ class AccountIntegrityAndSeederTest extends TestCase
         foreach ([$tokoMaju, $cvMandiri] as $company) {
             $product = Product::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->firstOrFail();
 
-            $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
+            $this->assertSame(15, Account::query()->withoutGlobalScope('company')->where('company_id', $company->getKey())->count());
             $this->assertNotNull($product->income_account_id);
             $this->assertNotNull($product->cogs_account_id);
             $this->assertNotNull($product->inventory_account_id);
@@ -130,7 +130,7 @@ class AccountIntegrityAndSeederTest extends TestCase
         }
 
         /** Assert Rusunawa Sejahtera has 1 opening journal + 2 realistic operational expense journals (3 total). */
-        $this->assertSame(12, Account::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
+        $this->assertSame(15, Account::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
         $this->assertSame(3, Journal::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
         $this->assertSame(2, Expense::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->count());
 
