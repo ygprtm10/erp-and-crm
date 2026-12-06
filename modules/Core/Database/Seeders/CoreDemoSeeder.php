@@ -7,6 +7,7 @@ namespace Modules\Core\Database\Seeders;
 use App\Models\Company;
 use Illuminate\Database\Seeder;
 use Modules\Core\Enums\CategoryType;
+use Modules\Core\Enums\ContactType;
 use Modules\Core\Enums\DiscountType;
 use Modules\Core\Enums\ProductType;
 use Modules\Core\Enums\ProductUnit;
@@ -70,6 +71,12 @@ class CoreDemoSeeder extends Seeder
             );
 
         foreach ($definition['contacts'] as $contactData) {
+            $contactType = $contactData['type'] ?? match (true) {
+                $contactData['is_customer'] && $contactData['is_vendor'] => ContactType::Both,
+                $contactData['is_vendor'] && ! $contactData['is_customer'] => ContactType::Supplier,
+                default => ContactType::Customer,
+            };
+
             Contact::query()
                 ->withoutGlobalScope('company')
                 ->updateOrCreate(
@@ -79,6 +86,7 @@ class CoreDemoSeeder extends Seeder
                         'email' => $contactData['email'],
                         'phone' => $contactData['phone'],
                         'address' => $contactData['address'] ?? null,
+                        'type' => $contactType,
                         'is_customer' => $contactData['is_customer'],
                         'is_vendor' => $contactData['is_vendor'],
                         'is_member' => $contactData['is_member'],
@@ -241,6 +249,17 @@ class CoreDemoSeeder extends Seeder
                         'name' => 'PT Sumber Grosir & Deterjen',
                         'email' => 'supply@sumbergrosir.test',
                         'phone' => '0218890909',
+                        'type' => ContactType::Supplier,
+                        'is_customer' => false,
+                        'is_vendor' => true,
+                        'is_member' => false,
+                    ],
+                    [
+                        'code' => 'SUPP-002',
+                        'name' => 'Agen Grosir Sembako Makmur',
+                        'email' => 'order@sembakomakmur.test',
+                        'phone' => '0218890910',
+                        'type' => ContactType::Supplier,
                         'is_customer' => false,
                         'is_vendor' => true,
                         'is_member' => false,

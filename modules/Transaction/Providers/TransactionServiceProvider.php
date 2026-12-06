@@ -11,6 +11,8 @@ use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
 use Modules\Transaction\Services\PosShiftService;
 use Modules\Transaction\Services\PublicOnlinePaymentUiService;
+use Modules\Transaction\Services\PurchaseBillService;
+use Modules\Transaction\Services\PurchaseOrderService;
 use Modules\Transaction\Services\RecurringInvoiceService;
 use Modules\Transaction\Services\SalesQuoteService;
 
@@ -39,6 +41,8 @@ class TransactionServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(PublicOnlinePaymentUiService::class);
         $this->app->singleton(SalesQuoteService::class);
         $this->app->singleton(RecurringInvoiceService::class);
+        $this->app->singleton(PurchaseBillService::class);
+        $this->app->singleton(PurchaseOrderService::class);
     }
 
     /**

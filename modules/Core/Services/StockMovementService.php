@@ -24,7 +24,7 @@ class StockMovementService
     private const COST_SCALE = 4;
 
     /**
-     * Increase inventory stock at a branch and append an inbound movement record.
+     * Increase inventory stock at a branch, append an inbound movement record, and optionally update weighted average cost via bcmath.
      */
     public function recordStockIn(
         Company $company,
@@ -35,13 +35,61 @@ class StockMovementService
         ?string $referenceType = null,
         ?int $referenceId = null,
         ?string $notes = null,
+        bool $updateAverageCost = false,
     ): StockMovement {
         $this->assertOwnership($company, $branch, $variant);
         $normalizedQty = $this->normalizePositiveQuantity($quantity);
         $normalizedCost = $this->normalizeNonNegativeCost($unitCost);
 
-        return DB::transaction(function () use ($company, $branch, $variant, $normalizedQty, $normalizedCost, $referenceType, $referenceId, $notes): StockMovement {
+        return DB::transaction(function () use (
+            $company,
+            $branch,
+            $variant,
+            $normalizedQty,
+            $normalizedCost,
+            $referenceType,
+            $referenceId,
+            $notes,
+            $updateAverageCost,
+        ): StockMovement {
             $stock = $this->lockOrCreateStock($company, $branch, $variant);
+
+            if ($updateAverageCost && bccomp($normalizedCost, '0.0000', self::COST_SCALE) > 0) {
+                /** Compute moving weighted average cost across all company branches using strict bcmath precision. */
+                $lockedVariant = ProductVariant::query()
+                    ->withoutGlobalScope('company')
+                    ->whereKey($variant->getKey())
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($lockedVariant instanceof ProductVariant) {
+                    $existingQuantities = InventoryStock::query()
+                        ->withoutGlobalScope('company')
+                        ->where('company_id', $company->getKey())
+                        ->where('product_variant_id', $variant->getKey())
+                        ->pluck('quantity');
+
+                    $totalExistingQty = '0.0000';
+                    foreach ($existingQuantities as $qty) {
+                        $totalExistingQty = bcadd($totalExistingQty, (string) $qty, self::COST_SCALE);
+                    }
+
+                    $incomingQty = bcadd($normalizedQty, '0', self::COST_SCALE);
+                    $oldCost = bcadd((string) $lockedVariant->cost_price, '0', self::COST_SCALE);
+
+                    if (bccomp($totalExistingQty, '0.0000', self::COST_SCALE) <= 0) {
+                        $newAvgCost = $normalizedCost;
+                    } else {
+                        $existingValuation = bcmul($totalExistingQty, $oldCost, self::COST_SCALE);
+                        $incomingValuation = bcmul($incomingQty, $normalizedCost, self::COST_SCALE);
+                        $combinedQty = bcadd($totalExistingQty, $incomingQty, self::COST_SCALE);
+                        $newAvgCost = bcdiv(bcadd($existingValuation, $incomingValuation, self::COST_SCALE), $combinedQty, self::COST_SCALE);
+                    }
+
+                    $lockedVariant->update(['cost_price' => $newAvgCost]);
+                }
+            }
+
             $newQuantity = bcadd((string) $stock->quantity, $normalizedQty, self::QUANTITY_SCALE);
 
             $stock->update(['quantity' => $newQuantity]);

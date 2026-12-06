@@ -166,6 +166,7 @@ class SalesQuoteResource extends Resource
                             ->preload()
                             ->placeholder('Pilih pelanggan atau tambah baru')
                             ->options(static fn (): array => Contact::query()
+                                ->customers()
                                 ->orderBy('name')
                                 ->pluck('name', 'id')
                                 ->all())

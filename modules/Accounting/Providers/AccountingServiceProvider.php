@@ -11,6 +11,7 @@ use Modules\Accounting\Events\ExpensePaid;
 use Modules\Accounting\Listeners\PostExpenseJournalListener;
 use Modules\Accounting\Listeners\PostOrderRevenueJournalListener;
 use Modules\Accounting\Listeners\SyncRelatedJournalTagsListener;
+use Modules\Accounting\Services\CashBankService;
 use Modules\Accounting\Services\ExpenseService;
 use Modules\Accounting\Services\FinancialReportExportService;
 use Modules\Accounting\Services\FinancialReportService;
@@ -41,6 +42,7 @@ class AccountingServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(ExpenseService::class);
         $this->app->singleton(FinancialReportService::class);
         $this->app->singleton(FinancialReportExportService::class);
+        $this->app->singleton(CashBankService::class);
     }
 
     /**

@@ -164,8 +164,92 @@ class FinancialReportExportService
             'profit_loss', 'profit_and_loss' => $this->buildProfitLossDataset($company, $startDate, $endDate, $tagId),
             'balance_sheet' => $this->buildBalanceSheetDataset($company, $endDate),
             'cash_flow' => $this->buildCashFlowDataset($company, $startDate, $endDate),
+            'receivables_aging' => $this->buildAgingDataset($company, $endDate, $tagId, isReceivables: true),
+            'payables_aging' => $this->buildAgingDataset($company, $endDate, $tagId, isReceivables: false),
             default => throw new InvalidArgumentException("Unsupported financial report type [{$reportType}]."),
         };
+    }
+
+    /**
+     * Format AR or AP Aging data into unified PDF and Excel export sections.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildAgingDataset(
+        Company $company,
+        CarbonInterface $asOfDate,
+        ?int $tagId,
+        bool $isReceivables,
+    ): array {
+        $report = $isReceivables
+            ? $this->reportService->getReceivablesAging($company, $asOfDate, $tagId)
+            : $this->reportService->getPayablesAging($company, $asOfDate, $tagId);
+
+        $title = $isReceivables ? 'Laporan Umur Piutang (AR Aging)' : 'Laporan Umur Utang (AP Aging)';
+        $entityHeader = $isReceivables ? 'Pelanggan' : 'Supplier';
+
+        $pdfRows = array_map(fn (array $row): array => [
+            $row['contact_name'],
+            $this->formatRupiah($row['current']),
+            $this->formatRupiah($row['days_1_30']),
+            $this->formatRupiah($row['days_31_60']),
+            $this->formatRupiah($row['days_61_90']),
+            $this->formatRupiah($row['days_over_90']),
+            $this->formatRupiah($row['total']),
+        ], $report['rows']);
+
+        $excelRows = array_map(fn (array $row): array => [
+            $row['contact_name'],
+            $this->toFloat($row['current']),
+            $this->toFloat($row['days_1_30']),
+            $this->toFloat($row['days_31_60']),
+            $this->toFloat($row['days_61_90']),
+            $this->toFloat($row['days_over_90']),
+            $this->toFloat($row['total']),
+        ], $report['rows']);
+
+        $totals = $report['totals'];
+
+        return [
+            'company_name' => $company->name,
+            'report_title' => $title,
+            'file_slug' => $isReceivables ? 'umur-piutang' : 'umur-utang',
+            'period_label' => 'Per Tanggal '.$asOfDate->format('d M Y'),
+            'generated_at_label' => now()->format('d M Y H:i'),
+            'status_badge_label' => 'Total: '.$this->formatRupiah($totals['total']),
+            'status_is_positive' => true,
+            'pdf_sections' => [[
+                'heading' => $title,
+                'columns' => [$entityHeader, 'Belum JT', '1–30 Hr', '31–60 Hr', '61–90 Hr', '> 90 Hr', 'Total'],
+                'right_align_from' => 1,
+                'rows' => $pdfRows,
+                'total_row' => [
+                    'Total Keseluruhan',
+                    $this->formatRupiah($totals['current']),
+                    $this->formatRupiah($totals['days_1_30']),
+                    $this->formatRupiah($totals['days_31_60']),
+                    $this->formatRupiah($totals['days_61_90']),
+                    $this->formatRupiah($totals['days_over_90']),
+                    $this->formatRupiah($totals['total']),
+                ],
+            ]],
+            'pdf_summary_rows' => [],
+            'excel_sections' => [[
+                'heading' => $title,
+                'columns' => [$entityHeader, 'Belum Jatuh Tempo', '1-30 Hari', '31-60 Hari', '61-90 Hari', '> 90 Hari', 'Total'],
+                'rows' => $excelRows,
+                'total_row' => [
+                    'Total Keseluruhan',
+                    $this->toFloat($totals['current']),
+                    $this->toFloat($totals['days_1_30']),
+                    $this->toFloat($totals['days_31_60']),
+                    $this->toFloat($totals['days_61_90']),
+                    $this->toFloat($totals['days_over_90']),
+                    $this->toFloat($totals['total']),
+                ],
+            ]],
+            'excel_summary_rows' => [],
+        ];
     }
 
     /**

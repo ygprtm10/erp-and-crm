@@ -8,6 +8,8 @@ use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Modules\Accounting\Models\Account;
+use Modules\Accounting\Models\Journal;
+use Modules\Accounting\Services\CashBankService;
 use Modules\Core\Models\Branch;
 use Modules\Core\Models\Contact;
 use Modules\Core\Models\ProductVariant;
@@ -16,15 +18,20 @@ use Modules\Transaction\Enums\OrderChannel;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentMethod;
 use Modules\Transaction\Enums\PosShiftStatus;
+use Modules\Transaction\Enums\PurchaseOrderStatus;
 use Modules\Transaction\Enums\RecurringFrequency;
 use Modules\Transaction\Enums\SalesQuoteStatus;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\PosShift;
+use Modules\Transaction\Models\PurchaseBill;
+use Modules\Transaction\Models\PurchaseOrder;
 use Modules\Transaction\Models\RecurringInvoice;
 use Modules\Transaction\Models\SalesQuote;
 use Modules\Transaction\Services\OrderCreationService;
 use Modules\Transaction\Services\OrderPaymentService;
 use Modules\Transaction\Services\PosShiftService;
+use Modules\Transaction\Services\PurchaseBillService;
+use Modules\Transaction\Services\PurchaseOrderService;
 use Modules\Transaction\Services\RecurringInvoiceService;
 use Modules\Transaction\Services\SalesQuoteService;
 
@@ -47,10 +54,22 @@ class TransactionDemoSeeder extends Seeder
         $paymentService = app(OrderPaymentService::class);
         $quoteService = app(SalesQuoteService::class);
         $recurringService = app(RecurringInvoiceService::class);
+        $poService = app(PurchaseOrderService::class);
+        $billService = app(PurchaseBillService::class);
+        $cashBankService = app(CashBankService::class);
 
-        $this->seedRusunawaSejahtera($shiftService, $orderService, $paymentService, $quoteService, $recurringService);
-        $this->seedTokoMaju($shiftService, $orderService, $paymentService);
-        $this->seedCvMandiriJasa($orderService, $paymentService, $quoteService);
+        $this->seedRusunawaSejahtera(
+            $shiftService,
+            $orderService,
+            $paymentService,
+            $quoteService,
+            $recurringService,
+            $poService,
+            $billService,
+            $cashBankService,
+        );
+        $this->seedTokoMaju($shiftService, $orderService, $paymentService, $billService);
+        $this->seedCvMandiriJasa($orderService, $paymentService, $quoteService, $billService);
     }
 
     /**
@@ -62,6 +81,9 @@ class TransactionDemoSeeder extends Seeder
         OrderPaymentService $paymentService,
         SalesQuoteService $quoteService,
         RecurringInvoiceService $recurringService,
+        PurchaseOrderService $poService,
+        PurchaseBillService $billService,
+        CashBankService $cashBankService,
     ): void {
         $company = Company::query()->where('slug', 'rusunawa-sejahtera')->first();
 
@@ -367,6 +389,111 @@ class TransactionDemoSeeder extends Seeder
                 );
             }
         }
+
+        $supplierGrosir = $this->findContact($company, 'SUPP-002') ?? $this->findContact($company, 'VEND-001');
+        $supplierDeterjen = $this->findContact($company, 'VEND-001');
+
+        /** 8. Seed 1 open PurchaseOrder (Sent) ready for 1-click conversion into a Purchase Bill. */
+        if (
+            $supplierGrosir instanceof Contact
+            && $airGalon instanceof ProductVariant
+            && $miInstan instanceof ProductVariant
+            && ! $this->purchaseOrderExists($company, 'PO-RSN-001')
+        ) {
+            $poService->createOrder(
+                company: $company,
+                branch: $branch,
+                supplier: $supplierGrosir,
+                items: [
+                    ['product_variant_id' => (int) $airGalon->getKey(), 'quantity' => '15.00', 'unit_cost' => '16000.0000'],
+                    ['product_variant_id' => (int) $miInstan->getKey(), 'quantity' => '40.00', 'unit_cost' => '2800.0000'],
+                ],
+                poDate: now(),
+                expectedDate: now()->addDays(3),
+                notes: 'Pesanan restock rutin warung Rusunawa Sejahtera',
+                createdBy: $owner,
+                tagIds: $warungTagIds,
+                poNumber: 'PO-RSN-001',
+                status: PurchaseOrderStatus::Sent,
+            );
+        }
+
+        /** 9. Seed 1 Paid PurchaseBill (Stock-In Warung + AP Journal + Bank Settlement). */
+        if (
+            $supplierGrosir instanceof Contact
+            && $airGalon instanceof ProductVariant
+            && $miInstan instanceof ProductVariant
+            && ! $this->purchaseBillExists($company, 'BILL-RSN-001')
+        ) {
+            $paidBill = $billService->createBill($company, $owner, [
+                'branch_id' => (int) $branch->getKey(),
+                'contact_id' => (int) $supplierGrosir->getKey(),
+                'bill_number' => 'BILL-RSN-001',
+                'supplier_invoice_number' => 'INV-SUP-2026-01',
+                'bill_date' => now()->subDays(3)->toDateString(),
+                'due_date' => now()->addDays(11)->toDateString(),
+                'notes' => 'Pembelian stok awal galon & mi instan warung',
+                'tags' => $warungTagIds,
+                'items' => [
+                    ['product_variant_id' => (int) $airGalon->getKey(), 'quantity' => '10.00', 'unit_cost' => '16000.0000'],
+                    ['product_variant_id' => (int) $miInstan->getKey(), 'quantity' => '20.00', 'unit_cost' => '2800.0000'],
+                ],
+            ]);
+
+            if ($bankAccount instanceof Account) {
+                $billService->recordPayment($paidBill, $owner, [
+                    'payment_account_id' => (int) $bankAccount->getKey(),
+                    'payment_date' => now()->subDays(2)->toDateString(),
+                    'amount' => (string) $paidBill->grand_total,
+                    'reference_number' => 'TRF-AP-RSN-001',
+                    'notes' => 'Pelunasan pembelian stok warung via transfer Bank',
+                ]);
+            }
+        }
+
+        /** 10. Seed 1 Overdue Unpaid PurchaseBill (5 days overdue) for Kledo Dashboard & AP Aging 1-30 Hari visibility. */
+        if (
+            $supplierDeterjen instanceof Contact
+            && $sabunMandi instanceof ProductVariant
+            && ! $this->purchaseBillExists($company, 'BILL-RSN-002')
+        ) {
+            $billService->createBill($company, $owner, [
+                'branch_id' => (int) $branch->getKey(),
+                'contact_id' => (int) $supplierDeterjen->getKey(),
+                'bill_number' => 'BILL-RSN-002',
+                'supplier_invoice_number' => 'INV-DTJ-2026-09',
+                'bill_date' => now()->subDays(15)->toDateString(),
+                'due_date' => now()->subDays(5)->toDateString(),
+                'notes' => 'Pembelian stok sabun & kebutuhan kebersihan (belum dibayar)',
+                'tags' => $warungTagIds,
+                'items' => [
+                    ['product_variant_id' => (int) $sabunMandi->getKey(), 'quantity' => '30.00', 'unit_cost' => '3500.0000'],
+                ],
+            ]);
+        }
+
+        /** 11. Seed 1 idempotent Cash & Bank transfer (Kas -> Bank) so CashBankPage shows live inter-account mutation. */
+        if ($cashAccount instanceof Account && $bankAccount instanceof Account) {
+            $transferSeeded = Journal::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->where('description', 'like', '%Setoran kas warung ke rekening Bank%')
+                ->exists();
+
+            if (! $transferSeeded) {
+                $cashBankService->transferFunds(
+                    company: $company,
+                    actor: $owner,
+                    fromAccountId: (int) $cashAccount->getKey(),
+                    toAccountId: (int) $bankAccount->getKey(),
+                    amount: '250000.0000',
+                    date: now(),
+                    reference: 'TRF-KAS-001',
+                    notes: 'Setoran kas warung ke rekening Bank',
+                    tagIds: $warungTagIds,
+                );
+            }
+        }
     }
 
     /**
@@ -376,6 +503,7 @@ class TransactionDemoSeeder extends Seeder
         PosShiftService $shiftService,
         OrderCreationService $orderService,
         OrderPaymentService $paymentService,
+        PurchaseBillService $billService,
     ): void {
         $company = Company::query()->where('slug', 'toko-maju')->first();
 
@@ -453,6 +581,23 @@ class TransactionDemoSeeder extends Seeder
                 tagIds: $retailTagIds,
             );
         }
+
+        $supplier = $this->findContact($company, 'VEND-001');
+        if ($supplier instanceof Contact && $minyak instanceof ProductVariant && ! $this->purchaseBillExists($company, 'BILL-TOKO-001')) {
+            $billService->createBill($company, $owner, [
+                'branch_id' => (int) $branch->getKey(),
+                'contact_id' => (int) $supplier->getKey(),
+                'bill_number' => 'BILL-TOKO-001',
+                'supplier_invoice_number' => 'SUP-TM-001',
+                'bill_date' => now()->subDays(2)->toDateString(),
+                'due_date' => now()->addDays(5)->toDateString(),
+                'notes' => 'Tagihan pembelian restock minyak goreng Toko Maju',
+                'tags' => $retailTagIds,
+                'items' => [
+                    ['product_variant_id' => (int) $minyak->getKey(), 'quantity' => '15.00', 'unit_cost' => '28000.0000'],
+                ],
+            ]);
+        }
     }
 
     /**
@@ -462,6 +607,7 @@ class TransactionDemoSeeder extends Seeder
         OrderCreationService $orderService,
         OrderPaymentService $paymentService,
         SalesQuoteService $quoteService,
+        PurchaseBillService $billService,
     ): void {
         $company = Company::query()->where('slug', 'cv-mandiri-jasa')->first();
 
@@ -571,6 +717,24 @@ class TransactionDemoSeeder extends Seeder
                     status: SalesQuoteStatus::Sent,
                 );
             }
+        }
+
+        $supplier = $this->findContact($company, 'VEND-001');
+        $pengadaanTagIds = $this->findTagIds($company, ['pengadaan']);
+        if ($supplier instanceof Contact && $router instanceof ProductVariant && ! $this->purchaseBillExists($company, 'BILL-JASA-001')) {
+            $billService->createBill($company, $owner, [
+                'branch_id' => (int) $branch->getKey(),
+                'contact_id' => (int) $supplier->getKey(),
+                'bill_number' => 'BILL-JASA-001',
+                'supplier_invoice_number' => 'SUP-JASA-2026-01',
+                'bill_date' => now()->subDays(3)->toDateString(),
+                'due_date' => now()->addDays(7)->toDateString(),
+                'notes' => 'Tagihan pengadaan router bisnis dari distributor perangkat',
+                'tags' => $pengadaanTagIds,
+                'items' => [
+                    ['product_variant_id' => (int) $router->getKey(), 'quantity' => '4.00', 'unit_cost' => '550000.0000'],
+                ],
+            ]);
         }
     }
 
@@ -682,6 +846,30 @@ class TransactionDemoSeeder extends Seeder
             ->withoutGlobalScope('company')
             ->where('company_id', $company->getKey())
             ->where('order_number', $orderNumber)
+            ->exists();
+    }
+
+    /**
+     * Check whether a deterministic seeded Purchase Order number already exists for the given company.
+     */
+    private function purchaseOrderExists(Company $company, string $poNumber): bool
+    {
+        return PurchaseOrder::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->where('po_number', $poNumber)
+            ->exists();
+    }
+
+    /**
+     * Check whether a deterministic seeded Purchase Bill number already exists for the given company.
+     */
+    private function purchaseBillExists(Company $company, string $billNumber): bool
+    {
+        return PurchaseBill::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $company->getKey())
+            ->where('bill_number', $billNumber)
             ->exists();
     }
 }

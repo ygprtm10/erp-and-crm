@@ -23,6 +23,7 @@ use Modules\Accounting\Enums\NormalBalance;
  * @property AccountType $type
  * @property NormalBalance $normal_balance
  * @property bool $is_system
+ * @property bool $is_cash_bank
  */
 class Account extends Model
 {
@@ -48,6 +49,7 @@ class Account extends Model
         'type',
         'normal_balance',
         'is_system',
+        'is_cash_bank',
     ];
 
     /**
@@ -77,6 +79,7 @@ class Account extends Model
             'type' => AccountType::class,
             'normal_balance' => NormalBalance::class,
             'is_system' => 'boolean',
+            'is_cash_bank' => 'boolean',
         ];
     }
 

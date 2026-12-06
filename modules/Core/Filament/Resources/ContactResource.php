@@ -22,6 +22,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Modules\Core\Enums\ContactType;
 use Modules\Core\Filament\Resources\ContactResource\Pages\CreateContact;
 use Modules\Core\Filament\Resources\ContactResource\Pages\EditContact;
 use Modules\Core\Filament\Resources\ContactResource\Pages\ListContacts;
@@ -89,19 +90,16 @@ class ContactResource extends Resource
                             ->rows(2)
                             ->columnSpanFull(),
                     ]),
-                Section::make('CRM Classification & Loyalty')
-                    ->columns(3)
+                Section::make('Klasifikasi Kontak')
+                    ->columns(2)
                     ->schema([
-                        Toggle::make('is_customer')
-                            ->label('Customer')
-                            ->default(true),
-                        Toggle::make('is_vendor')
-                            ->label('Vendor')
-                            ->default(false),
-                        Toggle::make('is_member')
-                            ->label('Member')
-                            ->default(false),
+                        Select::make('type')
+                            ->label('Tipe Kontak')
+                            ->required()
+                            ->default(ContactType::Customer->value)
+                            ->options(ContactType::options()),
                         Select::make('lead_stage')
+                            ->label('Tahap Relasi')
                             ->nullable()
                             ->options([
                                 'new' => 'New Lead',
@@ -111,6 +109,7 @@ class ContactResource extends Resource
                                 'lost' => 'Lost',
                             ]),
                         TextInput::make('points_balance')
+                            ->label('Saldo Poin')
                             ->numeric()
                             ->default('0.00')
                             ->minValue(0),
@@ -134,15 +133,12 @@ class ContactResource extends Resource
                     ->sortable(),
                 TextColumn::make('phone')
                     ->searchable(),
-                IconColumn::make('is_customer')
-                    ->label('Customer')
-                    ->boolean(),
-                IconColumn::make('is_vendor')
-                    ->label('Vendor')
-                    ->boolean(),
-                IconColumn::make('is_member')
-                    ->label('Member')
-                    ->boolean(),
+                TextColumn::make('type')
+                    ->label('Tipe Kontak')
+                    ->badge()
+                    ->formatStateUsing(static fn (ContactType $state): string => $state->label())
+                    ->color(static fn (ContactType $state): string => $state->color())
+                    ->sortable(),
                 TextColumn::make('lead_stage')
                     ->badge()
                     ->placeholder('-'),
@@ -151,9 +147,11 @@ class ContactResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('type')
+                    ->label('Tipe Kontak')
+                    ->options(ContactType::options()),
                 TernaryFilter::make('is_customer')->label('Customer'),
                 TernaryFilter::make('is_vendor')->label('Vendor'),
-                TernaryFilter::make('is_member')->label('Member'),
                 SelectFilter::make('lead_stage')
                     ->options([
                         'new' => 'New Lead',

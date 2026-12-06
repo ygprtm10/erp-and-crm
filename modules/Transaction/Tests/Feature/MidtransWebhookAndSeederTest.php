@@ -126,11 +126,11 @@ class MidtransWebhookAndSeederTest extends TestCase
         $this->assertSame(PaymentStatus::Paid, $order->payment_status);
         $this->assertSame('150000.0000', $order->grand_total);
 
-        /** Assert Beras 5kg stock reduced from 40.00 to 38.00 and Accounting has 3 journals (capital, expense, sales+COGS). */
+        /** Assert Beras 5kg stock reduced from 40.00 to 38.00 and Accounting has 4 journals (capital, expense, sales+COGS, purchase bill AP). */
         $berasVariant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('sku', 'BERAS-PW-5KG')->firstOrFail();
         $stock = InventoryStock::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->where('product_variant_id', $berasVariant->getKey())->firstOrFail();
         $this->assertSame('38.00', $stock->quantity);
-        $this->assertSame(3, Journal::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
+        $this->assertSame(4, Journal::query()->withoutGlobalScope('company')->where('company_id', $tokoMaju->getKey())->count());
 
         /** Assert Profit & Loss reflects 150,000 revenue - (500,000 expense + 120,000 COGS) = -470,000 net profit. */
         $pnl = app(FinancialReportService::class)->getProfitAndLoss(

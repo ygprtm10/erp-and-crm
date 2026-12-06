@@ -151,6 +151,7 @@ class RecurringInvoiceResource extends Resource
                             ->preload()
                             ->placeholder('Pilih kontak pelanggan')
                             ->options(static fn (): array => Contact::query()
+                                ->customers()
                                 ->orderBy('name')
                                 ->pluck('name', 'id')
                                 ->all())

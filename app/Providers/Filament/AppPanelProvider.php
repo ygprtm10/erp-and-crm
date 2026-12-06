@@ -14,7 +14,6 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
-use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -47,8 +46,10 @@ class AppPanelProvider extends PanelProvider
             ])
             ->navigationGroups([
                 NavigationGroup::make('Penjualan'),
+                NavigationGroup::make('Pembelian'),
                 NavigationGroup::make('Kasir POS'),
                 NavigationGroup::make('Biaya'),
+                NavigationGroup::make('Kas & Bank'),
                 NavigationGroup::make('Produk & Inventori'),
                 NavigationGroup::make('Kontak'),
                 NavigationGroup::make('Akuntansi & Laporan'),
@@ -70,9 +71,7 @@ class AppPanelProvider extends PanelProvider
                 in: app_path('Filament/App/Widgets'),
                 for: 'App\\Filament\\App\\Widgets',
             )
-            ->widgets([
-                AccountWidget::class,
-            ])
+            ->widgets([])
             ->plugins([
                 PlatformTenantPlugin::make(),
                 CorePlugin::make(),

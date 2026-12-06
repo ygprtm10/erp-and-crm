@@ -54,6 +54,7 @@ class SeedDefaultAccountsAction
                             'type' => $definition['type'],
                             'normal_balance' => $definition['normal_balance'],
                             'is_system' => true,
+                            'is_cash_bank' => in_array($definition['code'], ['1101', '1102'], true),
                         ],
                     );
 

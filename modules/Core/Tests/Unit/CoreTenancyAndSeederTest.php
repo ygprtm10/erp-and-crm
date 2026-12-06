@@ -62,7 +62,7 @@ class CoreTenancyAndSeederTest extends TestCase
 
         /** Assert exact record counts across all 3 companies without duplication across consecutive seed runs. */
         $this->assertSame(3, Branch::query()->withoutGlobalScope('company')->count());
-        $this->assertSame(9, Contact::query()->withoutGlobalScope('company')->count());
+        $this->assertSame(10, Contact::query()->withoutGlobalScope('company')->count());
         $this->assertSame(6, Category::query()->withoutGlobalScope('company')->count());
         $this->assertSame(14, Product::query()->withoutGlobalScope('company')->count());
         $this->assertSame(14, ProductVariant::query()->withoutGlobalScope('company')->count());
@@ -80,9 +80,9 @@ class CoreTenancyAndSeederTest extends TestCase
         $this->assertCount(3, InventoryStock::query()->get());
 
         Filament::setTenant($rusunawa, isQuiet: true);
-        $this->assertCount(4, Contact::query()->get());
+        $this->assertCount(5, Contact::query()->get());
         $this->assertSame(3, Contact::query()->where('is_customer', true)->count());
-        $this->assertSame(1, Contact::query()->where('is_vendor', true)->count());
+        $this->assertSame(2, Contact::query()->where('is_vendor', true)->count());
         $this->assertCount(8, Product::query()->get());
         $this->assertSame(['WARGA10'], Voucher::query()->pluck('code')->all());
         $this->assertCount(3, InventoryStock::query()->get());

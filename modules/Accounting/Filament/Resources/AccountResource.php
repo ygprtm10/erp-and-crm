@@ -13,13 +13,16 @@ use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -135,8 +138,12 @@ class AccountResource extends Resource
                                     $record !== null,
                                     static fn (Builder $scoped): Builder => $scoped->whereKeyNot($record->getKey()),
                                 ),
-                            )
-                            ->columnSpanFull(),
+                            ),
+                        Toggle::make('is_cash_bank')
+                            ->label('Akun Kas & Bank')
+                            ->helperText('Aktifkan jika akun ini merupakan rekening kas atau bank yang tampil di halaman Kas & Bank.')
+                            ->default(false)
+                            ->inline(false),
                     ]),
             ]);
     }
@@ -171,6 +178,10 @@ class AccountResource extends Resource
                     ->badge()
                     ->formatStateUsing(static fn (bool $state): string => $state ? 'System' : 'Custom')
                     ->color(static fn (bool $state): string => $state ? 'info' : 'gray'),
+                IconColumn::make('is_cash_bank')
+                    ->label('Kas & Bank')
+                    ->boolean()
+                    ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('type')
@@ -181,6 +192,8 @@ class AccountResource extends Resource
                         AccountType::Revenue->value => 'Revenue',
                         AccountType::Expense->value => 'Expense',
                     ]),
+                TernaryFilter::make('is_cash_bank')
+                    ->label('Akun Kas & Bank'),
             ])
             ->recordActions([
                 EditAction::make(),

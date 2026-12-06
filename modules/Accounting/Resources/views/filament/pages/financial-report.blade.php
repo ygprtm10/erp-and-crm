@@ -38,6 +38,22 @@
         >
             Arus Kas (Cash Flow)
         </x-filament::tabs.item>
+
+        <x-filament::tabs.item
+            :active="$activeTab === 'receivables_aging'"
+            wire:click="setActiveTab('receivables_aging')"
+            icon="heroicon-m-clock"
+        >
+            Umur Piutang (AR Aging)
+        </x-filament::tabs.item>
+
+        <x-filament::tabs.item
+            :active="$activeTab === 'payables_aging'"
+            wire:click="setActiveTab('payables_aging')"
+            icon="heroicon-m-calendar-days"
+        >
+            Umur Utang (AP Aging)
+        </x-filament::tabs.item>
     </x-filament::tabs>
 
     @if ($activeTab === 'trial_balance')
@@ -318,7 +334,7 @@
                 </x-filament::fieldset>
             </div>
         </x-filament::section>
-    @else
+    @elseif ($activeTab === 'cash_flow')
         <!-- Cash Flow Statement (Arus Kas) direct-method section -->
         <x-filament::section
             heading="Laporan Arus Kas (Cash Flow Statement)"
@@ -460,6 +476,122 @@
                         </tfoot>
                     </table>
                 </div>
+            </div>
+        </x-filament::section>
+    @elseif ($activeTab === 'receivables_aging')
+        <!-- Accounts Receivable Aging (Umur Piutang) 5-bucket report section -->
+        <x-filament::section
+            heading="Laporan Umur Piutang (AR Aging)"
+            :description="'Rincian sisa tagihan penjualan belum lunas per ' . $this->receivablesAgingData['as_of_label'] . '.'"
+        >
+            <x-slot name="afterHeader">
+                <x-filament::badge :color="$this->receivablesAgingData['active_tag_color']" icon="heroicon-m-tag">
+                    {{ $this->receivablesAgingData['active_tag_label'] }}
+                </x-filament::badge>
+            </x-slot>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Pelanggan</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Belum Jatuh Tempo</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">1–30 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">31–60 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">61–90 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">&gt; 90 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Total Piutang</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                        @forelse ($this->receivablesAgingData['rows'] as $row)
+                            <tr class="text-gray-950 dark:text-white">
+                                <td class="px-4 py-3 font-medium">{{ $row['contact_name'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['current'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['days_1_30'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['days_31_60'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['days_61_90'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap text-danger-600 dark:text-danger-400">{{ $row['days_over_90'] }}</td>
+                                <td class="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">{{ $row['total'] }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td class="px-4 py-4 text-left text-gray-600 dark:text-gray-400" colspan="7">
+                                    Tidak ada piutang yang belum dibayar.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                    <tfoot>
+                        <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                            <td class="px-4 py-3 text-left">Total Keseluruhan</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->receivablesAgingData['totals']['current'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->receivablesAgingData['totals']['days_1_30'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->receivablesAgingData['totals']['days_31_60'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->receivablesAgingData['totals']['days_61_90'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap text-danger-600 dark:text-danger-400">{{ $this->receivablesAgingData['totals']['days_over_90'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->receivablesAgingData['totals']['total'] }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </x-filament::section>
+    @else
+        <!-- Accounts Payable Aging (Umur Utang) 5-bucket report section -->
+        <x-filament::section
+            heading="Laporan Umur Utang (AP Aging)"
+            :description="'Rincian sisa tagihan pembelian supplier belum lunas per ' . $this->payablesAgingData['as_of_label'] . '.'"
+        >
+            <x-slot name="afterHeader">
+                <x-filament::badge :color="$this->payablesAgingData['active_tag_color']" icon="heroicon-m-tag">
+                    {{ $this->payablesAgingData['active_tag_label'] }}
+                </x-filament::badge>
+            </x-slot>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5">
+                            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Supplier</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Belum Jatuh Tempo</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">1–30 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">31–60 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">61–90 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">&gt; 90 Hari</th>
+                            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Total Utang</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200 dark:divide-white/10">
+                        @forelse ($this->payablesAgingData['rows'] as $row)
+                            <tr class="text-gray-950 dark:text-white">
+                                <td class="px-4 py-3 font-medium">{{ $row['contact_name'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['current'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['days_1_30'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['days_31_60'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $row['days_61_90'] }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap text-danger-600 dark:text-danger-400">{{ $row['days_over_90'] }}</td>
+                                <td class="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">{{ $row['total'] }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td class="px-4 py-4 text-left text-gray-600 dark:text-gray-400" colspan="7">
+                                    Tidak ada utang supplier yang belum dibayar.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                    <tfoot>
+                        <tr class="border-t-2 border-gray-200 bg-gray-50/75 font-semibold text-gray-950 dark:border-white/10 dark:bg-white/5 dark:text-white">
+                            <td class="px-4 py-3 text-left">Total Keseluruhan</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->payablesAgingData['totals']['current'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->payablesAgingData['totals']['days_1_30'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->payablesAgingData['totals']['days_31_60'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->payablesAgingData['totals']['days_61_90'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap text-danger-600 dark:text-danger-400">{{ $this->payablesAgingData['totals']['days_over_90'] }}</td>
+                            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $this->payablesAgingData['totals']['total'] }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
             </div>
         </x-filament::section>
     @endif

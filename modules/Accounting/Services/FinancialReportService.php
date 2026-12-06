@@ -16,6 +16,12 @@ use Modules\Accounting\Enums\NormalBalance;
 use Modules\Accounting\Models\Account;
 use Modules\Accounting\Models\Journal;
 use Modules\Accounting\Models\JournalItem;
+use Modules\Transaction\Enums\OrderStatus;
+use Modules\Transaction\Enums\PaymentStatus;
+use Modules\Transaction\Enums\PaymentTransactionStatus;
+use Modules\Transaction\Enums\PurchaseBillStatus;
+use Modules\Transaction\Models\Order;
+use Modules\Transaction\Models\PurchaseBill;
 
 /**
  * Generates Trial Balance and Profit & Loss reports strictly from posted journals using bcmath.
@@ -427,6 +433,213 @@ class FinancialReportService
             'closing_cash_balance' => $closingCashBalance,
             'ledger_cash_balance' => $ledgerCashBalance,
             'is_reconciled' => bccomp($closingCashBalance, $ledgerCashBalance, self::MONEY_SCALE) === 0,
+        ];
+    }
+
+    /**
+     * Compute 5-bucket Accounts Receivable Aging (Umur Piutang) grouped by customer using strict bcmath precision.
+     *
+     * @return array{
+     *     as_of_date: string,
+     *     rows: list<array{
+     *         contact_id: int,
+     *         contact_name: string,
+     *         current: string,
+     *         days_1_30: string,
+     *         days_31_60: string,
+     *         days_61_90: string,
+     *         days_over_90: string,
+     *         total: string
+     *     }>,
+     *     totals: array{
+     *         current: string,
+     *         days_1_30: string,
+     *         days_31_60: string,
+     *         days_61_90: string,
+     *         days_over_90: string,
+     *         total: string
+     *     }
+     * }
+     */
+    public function getReceivablesAging(
+        Company $company,
+        ?CarbonInterface $asOfDate = null,
+        ?int $tagId = null,
+    ): array {
+        $asOf = ($asOfDate !== null ? Carbon::instance($asOfDate) : now())->startOfDay();
+        $companyId = (int) $company->getKey();
+
+        $orders = Order::query()
+            ->withoutGlobalScope('company')
+            ->with([
+                'contact' => static fn ($q) => $q->withoutGlobalScope('company'),
+                'payments' => static fn ($q) => $q->withoutGlobalScope('company')
+                    ->where('status', PaymentTransactionStatus::Paid->value),
+            ])
+            ->where('company_id', $companyId)
+            ->where('order_status', '!=', OrderStatus::Cancelled->value)
+            ->whereIn('payment_status', [PaymentStatus::Unpaid->value, PaymentStatus::Partial->value])
+            ->when($tagId !== null && $tagId > 0, static function ($query) use ($tagId): void {
+                $query->whereHas('tags', static fn ($tq) => $tq->withoutGlobalScope('company')->where('tags.id', $tagId));
+            })
+            ->get();
+
+        $grouped = [];
+        $totals = $this->emptyAgingBuckets();
+
+        foreach ($orders as $order) {
+            $paidSum = '0.0000';
+            foreach ($order->payments as $payment) {
+                $paidSum = bcadd($paidSum, (string) $payment->amount, self::MONEY_SCALE);
+            }
+
+            $remaining = bcsub((string) $order->grand_total, $paidSum, self::MONEY_SCALE);
+            if (bccomp($remaining, '0.0000', self::MONEY_SCALE) <= 0) {
+                continue;
+            }
+
+            $dueDate = ($order->due_date ?? $order->created_at ?? $asOf)->copy()->startOfDay();
+            $daysOverdue = (int) $dueDate->diffInDays($asOf, false);
+            $bucket = $this->resolveAgingBucket($daysOverdue);
+
+            $contactKey = (int) ($order->contact_id ?? 0);
+            $contactName = $order->contact?->name ?? 'Walk-in / Umum';
+
+            if (! isset($grouped[$contactKey])) {
+                $grouped[$contactKey] = array_merge(
+                    ['contact_id' => $contactKey, 'contact_name' => $contactName],
+                    $this->emptyAgingBuckets(),
+                );
+            }
+
+            $grouped[$contactKey][$bucket] = bcadd($grouped[$contactKey][$bucket], $remaining, self::MONEY_SCALE);
+            $grouped[$contactKey]['total'] = bcadd($grouped[$contactKey]['total'], $remaining, self::MONEY_SCALE);
+
+            $totals[$bucket] = bcadd($totals[$bucket], $remaining, self::MONEY_SCALE);
+            $totals['total'] = bcadd($totals['total'], $remaining, self::MONEY_SCALE);
+        }
+
+        $rows = array_values($grouped);
+        usort($rows, static fn (array $a, array $b): int => strcmp($a['contact_name'], $b['contact_name']));
+
+        return [
+            'as_of_date' => $asOf->toDateString(),
+            'rows' => $rows,
+            'totals' => $totals,
+        ];
+    }
+
+    /**
+     * Compute 5-bucket Accounts Payable Aging (Umur Utang) grouped by supplier using strict bcmath precision.
+     *
+     * @return array{
+     *     as_of_date: string,
+     *     rows: list<array{
+     *         contact_id: int,
+     *         contact_name: string,
+     *         current: string,
+     *         days_1_30: string,
+     *         days_31_60: string,
+     *         days_61_90: string,
+     *         days_over_90: string,
+     *         total: string
+     *     }>,
+     *     totals: array{
+     *         current: string,
+     *         days_1_30: string,
+     *         days_31_60: string,
+     *         days_61_90: string,
+     *         days_over_90: string,
+     *         total: string
+     *     }
+     * }
+     */
+    public function getPayablesAging(
+        Company $company,
+        ?CarbonInterface $asOfDate = null,
+        ?int $tagId = null,
+    ): array {
+        $asOf = ($asOfDate !== null ? Carbon::instance($asOfDate) : now())->startOfDay();
+        $companyId = (int) $company->getKey();
+
+        $bills = PurchaseBill::query()
+            ->withoutGlobalScope('company')
+            ->with(['contact' => static fn ($q) => $q->withoutGlobalScope('company')])
+            ->where('company_id', $companyId)
+            ->whereIn('status', [PurchaseBillStatus::Unpaid->value, PurchaseBillStatus::Partial->value])
+            ->when($tagId !== null && $tagId > 0, static function ($query) use ($tagId): void {
+                $query->whereHas('tags', static fn ($tq) => $tq->withoutGlobalScope('company')->where('tags.id', $tagId));
+            })
+            ->get();
+
+        $grouped = [];
+        $totals = $this->emptyAgingBuckets();
+
+        foreach ($bills as $bill) {
+            $remaining = $bill->remainingAmount();
+            if (bccomp($remaining, '0.0000', self::MONEY_SCALE) <= 0) {
+                continue;
+            }
+
+            $dueDate = ($bill->due_date ?? $bill->bill_date ?? $asOf)->copy()->startOfDay();
+            $daysOverdue = (int) $dueDate->diffInDays($asOf, false);
+            $bucket = $this->resolveAgingBucket($daysOverdue);
+
+            $contactKey = (int) $bill->contact_id;
+            $contactName = $bill->contact?->name ?? 'Supplier';
+
+            if (! isset($grouped[$contactKey])) {
+                $grouped[$contactKey] = array_merge(
+                    ['contact_id' => $contactKey, 'contact_name' => $contactName],
+                    $this->emptyAgingBuckets(),
+                );
+            }
+
+            $grouped[$contactKey][$bucket] = bcadd($grouped[$contactKey][$bucket], $remaining, self::MONEY_SCALE);
+            $grouped[$contactKey]['total'] = bcadd($grouped[$contactKey]['total'], $remaining, self::MONEY_SCALE);
+
+            $totals[$bucket] = bcadd($totals[$bucket], $remaining, self::MONEY_SCALE);
+            $totals['total'] = bcadd($totals['total'], $remaining, self::MONEY_SCALE);
+        }
+
+        $rows = array_values($grouped);
+        usort($rows, static fn (array $a, array $b): int => strcmp($a['contact_name'], $b['contact_name']));
+
+        return [
+            'as_of_date' => $asOf->toDateString(),
+            'rows' => $rows,
+            'totals' => $totals,
+        ];
+    }
+
+    /**
+     * Map overdue day delta into one of the five standard Kledo aging buckets.
+     */
+    private function resolveAgingBucket(int $daysOverdue): string
+    {
+        return match (true) {
+            $daysOverdue <= 0 => 'current',
+            $daysOverdue <= 30 => 'days_1_30',
+            $daysOverdue <= 60 => 'days_31_60',
+            $daysOverdue <= 90 => 'days_61_90',
+            default => 'days_over_90',
+        };
+    }
+
+    /**
+     * Return a zero-initialized 5-bucket aging accumulator structure.
+     *
+     * @return array{current: string, days_1_30: string, days_31_60: string, days_61_90: string, days_over_90: string, total: string}
+     */
+    private function emptyAgingBuckets(): array
+    {
+        return [
+            'current' => '0.0000',
+            'days_1_30' => '0.0000',
+            'days_31_60' => '0.0000',
+            'days_61_90' => '0.0000',
+            'days_over_90' => '0.0000',
+            'total' => '0.0000',
         ];
     }
 

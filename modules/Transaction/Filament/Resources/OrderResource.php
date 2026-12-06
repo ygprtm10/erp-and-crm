@@ -184,6 +184,7 @@ class OrderResource extends Resource
                             ->preload()
                             ->placeholder('Walk-in / Umum')
                             ->options(static fn (): array => Contact::query()
+                                ->customers()
                                 ->orderBy('name')
                                 ->pluck('name', 'id')
                                 ->all())

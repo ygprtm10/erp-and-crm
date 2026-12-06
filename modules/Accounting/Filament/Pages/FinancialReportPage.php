@@ -207,15 +207,24 @@ class FinancialReportPage extends Page
             $this->profitAndLossData,
             $this->balanceSheetData,
             $this->cashFlowData,
+            $this->receivablesAgingData,
+            $this->payablesAgingData,
         );
     }
 
     /**
-     * Switch the visible report tab among Trial Balance, Profit & Loss, Balance Sheet, and Cash Flow.
+     * Switch the visible report tab among all 6 financial statements.
      */
     public function setActiveTab(string $tab): void
     {
-        if (! in_array($tab, ['trial_balance', 'profit_and_loss', 'balance_sheet', 'cash_flow'], true)) {
+        if (! in_array($tab, [
+            'trial_balance',
+            'profit_and_loss',
+            'balance_sheet',
+            'cash_flow',
+            'receivables_aging',
+            'payables_aging',
+        ], true)) {
             return;
         }
 
@@ -470,6 +479,92 @@ class FinancialReportPage extends Page
             'net_change_color' => $isPositiveChange ? 'success' : 'danger',
             'badge_label' => $report['is_reconciled'] ? 'Terekonsiliasi' : 'Selisih Rekonsiliasi',
             'badge_color' => $report['is_reconciled'] ? 'success' : 'danger',
+        ];
+    }
+
+    /**
+     * Return pre-formatted 5-bucket Accounts Receivable Aging (Umur Piutang) data for Blade rendering.
+     *
+     * @return array<string, mixed>
+     */
+    #[Computed]
+    public function receivablesAgingData(): array
+    {
+        return $this->formatAgingData(isReceivables: true);
+    }
+
+    /**
+     * Return pre-formatted 5-bucket Accounts Payable Aging (Umur Utang) data for Blade rendering.
+     *
+     * @return array<string, mixed>
+     */
+    #[Computed]
+    public function payablesAgingData(): array
+    {
+        return $this->formatAgingData(isReceivables: false);
+    }
+
+    /**
+     * Build formatted AR or AP aging view payload using end_date and optional Tag / Division filter.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatAgingData(bool $isReceivables): array
+    {
+        $tenant = Filament::getTenant();
+        [, $endDate] = $this->resolveDateRange();
+        $asOfCarbon = Carbon::parse($endDate);
+        $selectedTagId = $this->resolveSelectedTagId();
+
+        $selectedTag = $tenant instanceof Company && $selectedTagId !== null
+            ? Tag::query()->withoutGlobalScope('company')->where('company_id', $tenant->getKey())->find($selectedTagId)
+            : null;
+
+        if (! $tenant instanceof Company) {
+            return [
+                'as_of_label' => $asOfCarbon->format('d M Y'),
+                'active_tag_label' => 'Semua Tag / Gabungan',
+                'active_tag_color' => 'gray',
+                'rows' => [],
+                'totals' => [
+                    'current' => $this->formatRupiah('0.0000'),
+                    'days_1_30' => $this->formatRupiah('0.0000'),
+                    'days_31_60' => $this->formatRupiah('0.0000'),
+                    'days_61_90' => $this->formatRupiah('0.0000'),
+                    'days_over_90' => $this->formatRupiah('0.0000'),
+                    'total' => $this->formatRupiah('0.0000'),
+                ],
+            ];
+        }
+
+        $service = app(FinancialReportService::class);
+        $report = $isReceivables
+            ? $service->getReceivablesAging($tenant, $asOfCarbon, $selectedTag?->getKey())
+            : $service->getPayablesAging($tenant, $asOfCarbon, $selectedTag?->getKey());
+
+        $rows = array_map(fn (array $row): array => [
+            'contact_name' => $row['contact_name'],
+            'current' => $this->formatRupiah($row['current']),
+            'days_1_30' => $this->formatRupiah($row['days_1_30']),
+            'days_31_60' => $this->formatRupiah($row['days_31_60']),
+            'days_61_90' => $this->formatRupiah($row['days_61_90']),
+            'days_over_90' => $this->formatRupiah($row['days_over_90']),
+            'total' => $this->formatRupiah($row['total']),
+        ], $report['rows']);
+
+        return [
+            'as_of_label' => $asOfCarbon->format('d M Y'),
+            'active_tag_label' => $selectedTag instanceof Tag ? 'Divisi: '.$selectedTag->name : 'Semua Tag / Gabungan',
+            'active_tag_color' => $selectedTag instanceof Tag ? ($selectedTag->color ?: 'primary') : 'gray',
+            'rows' => $rows,
+            'totals' => [
+                'current' => $this->formatRupiah($report['totals']['current']),
+                'days_1_30' => $this->formatRupiah($report['totals']['days_1_30']),
+                'days_31_60' => $this->formatRupiah($report['totals']['days_31_60']),
+                'days_61_90' => $this->formatRupiah($report['totals']['days_61_90']),
+                'days_over_90' => $this->formatRupiah($report['totals']['days_over_90']),
+                'total' => $this->formatRupiah($report['totals']['total']),
+            ],
         ];
     }
 
