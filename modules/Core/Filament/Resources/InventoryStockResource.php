@@ -9,6 +9,7 @@ use App\Models\Company;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -182,8 +183,15 @@ class InventoryStockResource extends Resource
                     ->query(static fn (Builder $query): Builder => $query->whereColumn('quantity', '<=', 'min_stock_alert')),
             ])
             ->recordActions([
-                ViewAction::make(),
-                ...static::getRowStockActions(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    ...static::getRowStockActions(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

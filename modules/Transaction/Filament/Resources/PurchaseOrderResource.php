@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
@@ -408,9 +409,16 @@ class PurchaseOrderResource extends Resource
                 TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make()->visible(static fn (PurchaseOrder $record): bool => static::canEdit($record)),
-                ...static::getWorkflowActions(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    EditAction::make()->visible(static fn (PurchaseOrder $record): bool => static::canEdit($record)),
+                    ...static::getWorkflowActions(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 
@@ -506,6 +514,12 @@ class PurchaseOrderResource extends Resource
                         $action->halt();
                     }
                 }),
+            Action::make('viewConvertedBill')
+                ->label('Lihat Tagihan')
+                ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                ->color('success')
+                ->visible(static fn (PurchaseOrder $record): bool => $record->status === PurchaseOrderStatus::Converted && $record->converted_bill_id !== null)
+                ->url(static fn (PurchaseOrder $record): string => PurchaseBillResource::getUrl('view', ['record' => $record->converted_bill_id])),
             Action::make('cancelPo')
                 ->label('Batalkan')
                 ->icon(Heroicon::OutlinedXCircle)
@@ -522,12 +536,6 @@ class PurchaseOrderResource extends Resource
                         $action->halt();
                     }
                 }),
-            Action::make('viewConvertedBill')
-                ->label('Lihat Tagihan')
-                ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
-                ->color('success')
-                ->visible(static fn (PurchaseOrder $record): bool => $record->status === PurchaseOrderStatus::Converted && $record->converted_bill_id !== null)
-                ->url(static fn (PurchaseOrder $record): string => PurchaseBillResource::getUrl('view', ['record' => $record->converted_bill_id])),
         ];
     }
 

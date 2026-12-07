@@ -13,6 +13,9 @@ use Modules\Platform\Models\Concerns\ClearsLandingCmsCache;
  *
  * @property int $id
  * @property string $brand_name
+ * @property string|null $logo_light_path
+ * @property string|null $logo_dark_path
+ * @property string|null $favicon_path
  * @property string $app_primary_color
  * @property string $backoffice_primary_color
  * @property string $brand_tagline_id
@@ -61,6 +64,9 @@ class LandingSiteSetting extends Model
      */
     protected $fillable = [
         'brand_name',
+        'logo_light_path',
+        'logo_dark_path',
+        'favicon_path',
         'app_primary_color',
         'backoffice_primary_color',
         'brand_tagline_id',
@@ -122,6 +128,9 @@ class LandingSiteSetting extends Model
     {
         return [
             'brand_name' => 'NusaERP',
+            'logo_light_path' => null,
+            'logo_dark_path' => null,
+            'favicon_path' => null,
             'app_primary_color' => '#2563EB',
             'backoffice_primary_color' => '#D97706',
             'brand_tagline_id' => 'Software Akuntansi, Penagihan, Stok & Kasir POS untuk UMKM Indonesia',

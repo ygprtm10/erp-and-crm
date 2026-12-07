@@ -39,7 +39,7 @@
             }
         }"
         x-show="! dismissed"
-        class="relative border-b border-white/10 bg-gray-950 text-white dark:bg-blue-600"
+        class="relative border-b border-white/10 bg-zinc-950 text-white dark:bg-blue-600"
     >
         <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
             <!-- Optional left spacer / multi-promo prev-next controls -->

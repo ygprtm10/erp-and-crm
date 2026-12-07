@@ -7,17 +7,21 @@ namespace Modules\Transaction\Livewire;
 use App\Models\Company;
 use DomainException;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Panel;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
-use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
-use Livewire\WithFileUploads;
 use Modules\Platform\Enums\ManualPaymentMethodType;
 use Modules\Platform\Models\CompanyBankAccount;
+use Modules\Platform\Services\CompanyLogoService;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentGatewayMode;
@@ -32,10 +36,11 @@ use RuntimeException;
 
 /**
  * Guest-accessible Filament 5 payment portal scoped strictly to an active tenant company and order number.
+ *
+ * @property-read Schema $manualPaymentForm
  */
 class PublicOrderPaymentPage extends Page
 {
-    use WithFileUploads;
 
     /**
      * The Blade view rendered by this Filament page.
@@ -88,29 +93,11 @@ class PublicOrderPaymentPage extends Page
     public string $selectedSnapChannel = 'all';
 
     /**
-     * Selected tenant manual receiving method (bank transfer or static QRIS) ID.
+     * Livewire form state container for the Filament 5 manual payment confirmation schema.
+     *
+     * @var array<string, mixed>|null
      */
-    public ?int $manualPaymentMethodId = null;
-
-    /**
-     * Transfer amount entered by the customer for manual payment verification.
-     */
-    public string $manualAmount = '';
-
-    /**
-     * Sender account holder or payer name submitted alongside manual transfer proof.
-     */
-    public string $senderName = '';
-
-    /**
-     * Optional customer note submitted alongside manual transfer proof.
-     */
-    public string $senderNote = '';
-
-    /**
-     * Uploaded proof image temporary file instance handled by Livewire WithFileUploads.
-     */
-    public mixed $proofImage = null;
+    public ?array $manualPaymentData = [];
 
     /**
      * Success banner message shown after manual payment proof upload.
@@ -237,11 +224,7 @@ class PublicOrderPaymentPage extends Page
         $this->orderId = (int) $order->getKey();
         $this->orderNumber = $order->order_number;
 
-        $summary = $this->orderSummary;
-        $this->manualAmount = $this->formatEditableAmount((string) $summary['remaining_balance_raw']);
-
-        $methods = $this->manualMethods;
-        $this->manualPaymentMethodId = $methods[0]['id'] ?? null;
+        $this->fillDefaultManualPaymentForm();
 
         $onlineOptions = $this->onlineOptions;
         $this->selectedMidtransTab = $onlineOptions['default_tab'];
@@ -252,6 +235,102 @@ class PublicOrderPaymentPage extends Page
         if ($activePending !== null) {
             $this->onlineInstruction = $activePending;
         }
+    }
+
+    /**
+     * Define the native Filament 5 schema for manual payment proof confirmation with image preview.
+     */
+    public function manualPaymentForm(Schema $schema): Schema
+    {
+        return $schema
+            ->statePath('manualPaymentData')
+            ->components([
+                Select::make('manual_payment_account_id')
+                    ->label('Tujuan Pembayaran')
+                    ->required()
+                    ->native(false)
+                    ->options(fn (): array => collect($this->manualMethods)
+                        ->mapWithKeys(static fn (array $method): array => [
+                            $method['id'] => "{$method['label']} ({$method['type_label']})",
+                        ])
+                        ->all())
+                    ->validationMessages([
+                        'required' => 'Pilih rekening bank atau QRIS tujuan pembayaran.',
+                    ]),
+                Grid::make(['default' => 1, 'sm' => 2])
+                    ->schema([
+                        TextInput::make('paid_amount')
+                            ->label('Nominal Transfer (IDR)')
+                            ->required()
+                            ->numeric()
+                            ->minValue(1)
+                            ->prefix('IDR')
+                            ->extraInputAttributes(['class' => 'tabular-nums'])
+                            ->validationMessages([
+                                'required' => 'Masukkan nominal transfer sesuai pembayaran Anda.',
+                                'numeric' => 'Nominal transfer harus berupa angka yang valid.',
+                                'min' => 'Nominal transfer minimal Rp 1.',
+                            ]),
+                        TextInput::make('sender_name')
+                            ->label('Nama Pengirim / Pemilik Rekening')
+                            ->required()
+                            ->maxLength(120)
+                            ->placeholder('Contoh: Budi Santoso')
+                            ->validationMessages([
+                                'required' => 'Masukkan nama pengirim / pemilik rekening pengirim.',
+                            ]),
+                    ]),
+                TextInput::make('notes')
+                    ->label('Catatan Tambahan (Opsional)')
+                    ->nullable()
+                    ->maxLength(500)
+                    ->placeholder('Misal: Transfer via BCA Mobile pukul 14:20'),
+                FileUpload::make('proof_file')
+                    ->label('Foto / Screenshot Bukti Transfer')
+                    ->helperText('Format JPG, PNG, atau WEBP. Maksimal 2 MB.')
+                    ->image()
+                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                    ->maxSize(2048)
+                    ->imagePreviewHeight('180')
+                    ->openable()
+                    ->required()
+                    ->disk('public')
+                    ->directory(fn (): string => "payment-proofs/{$this->companyId}")
+                    ->visibility('public')
+                    ->validationMessages([
+                        'required' => 'Unggah foto bukti transfer atau screenshot QRIS.',
+                        'image' => 'Bukti pembayaran harus berupa gambar.',
+                        'mimes' => 'Format gambar harus JPG, PNG, atau WEBP.',
+                        'mimetypes' => 'Format gambar harus JPG, PNG, atau WEBP.',
+                        'max' => 'Ukuran maksimal gambar bukti pembayaran adalah 2 MB.',
+                    ]),
+            ]);
+    }
+
+    /**
+     * Return the public URL for the tenant company logo if uploaded and physically present on public storage.
+     */
+    #[Computed]
+    public function companyLogoUrl(): ?string
+    {
+        $company = Company::query()->find($this->companyId);
+
+        if (! $company instanceof Company) {
+            return null;
+        }
+
+        return app(CompanyLogoService::class)->getPublicUrl($company);
+    }
+
+    /**
+     * Return two-letter uppercase monogram initials as a clean fallback when the tenant has no uploaded logo.
+     */
+    #[Computed]
+    public function companyInitials(): string
+    {
+        $clean = preg_replace('/[^A-Za-z0-9]/', '', $this->companyName) ?: 'CO';
+
+        return strtoupper(substr($clean, 0, 2));
     }
 
     /**
@@ -568,6 +647,7 @@ class PublicOrderPaymentPage extends Page
      *     account_number: string|null,
      *     account_holder: string,
      *     qris_nmid: string|null,
+     *     has_qris_image: bool,
      *     qris_image_url: string|null,
      *     instructions: string|null,
      *     is_primary: bool
@@ -583,21 +663,27 @@ class PublicOrderPaymentPage extends Page
             ->orderByDesc('is_primary')
             ->orderBy('id')
             ->get()
-            ->map(static fn (CompanyBankAccount $method): array => [
-                'id' => (int) $method->getKey(),
-                'type' => $method->type->value,
-                'type_label' => $method->type->label(),
-                'label' => $method->label,
-                'bank_name' => $method->bank_name,
-                'account_number' => $method->account_number,
-                'account_holder' => $method->account_holder,
-                'qris_nmid' => $method->qris_nmid,
-                'qris_image_url' => filled($method->qris_image_path)
-                    ? Storage::disk('public')->url((string) $method->qris_image_path)
-                    : null,
-                'instructions' => $method->instructions,
-                'is_primary' => (bool) $method->is_primary,
-            ])
+            ->map(static function (CompanyBankAccount $method): array {
+                $qrisPath = filled($method->qris_image_path) ? trim((string) $method->qris_image_path) : null;
+                $hasQrisImage = $qrisPath !== null && Storage::disk('public')->exists($qrisPath);
+
+                return [
+                    'id' => (int) $method->getKey(),
+                    'type' => $method->type->value,
+                    'type_label' => $method->type->label(),
+                    'label' => $method->label,
+                    'bank_name' => $method->bank_name,
+                    'account_number' => $method->account_number,
+                    'account_holder' => $method->account_holder,
+                    'qris_nmid' => $method->qris_nmid,
+                    'has_qris_image' => $hasQrisImage,
+                    'qris_image_url' => $hasQrisImage
+                        ? Storage::disk('public')->url($qrisPath)
+                        : null,
+                    'instructions' => $method->instructions,
+                    'is_primary' => (bool) $method->is_primary,
+                ];
+            })
             ->values()
             ->all();
     }
@@ -862,25 +948,22 @@ class PublicOrderPaymentPage extends Page
             return;
         }
 
-        $validated = $this->validate([
-            'manualPaymentMethodId' => ['required', 'integer'],
-            'manualAmount' => ['required', 'numeric', 'min:1'],
-            'senderName' => ['required', 'string', 'max:120'],
-            'senderNote' => ['nullable', 'string', 'max:500'],
-            'proofImage' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-        ], [
-            'manualPaymentMethodId.required' => 'Pilih rekening bank atau QRIS tujuan pembayaran.',
-            'manualAmount.required' => 'Masukkan nominal transfer sesuai pembayaran Anda.',
-            'manualAmount.min' => 'Nominal transfer minimal Rp 1.',
-            'senderName.required' => 'Masukkan nama pengirim / pemilik rekening pengirim.',
-            'proofImage.required' => 'Unggah foto bukti transfer atau screenshot QRIS.',
-            'proofImage.image' => 'Bukti pembayaran harus berupa gambar.',
-            'proofImage.mimes' => 'Format gambar harus JPG, PNG, atau WEBP.',
-            'proofImage.max' => 'Ukuran maksimal gambar bukti pembayaran adalah 2 MB.',
-        ]);
+        $validated = $this->manualPaymentForm->getState();
 
-        if (! $this->proofImage instanceof TemporaryUploadedFile) {
+        $storedPath = is_string($validated['proof_file'] ?? null)
+            ? trim($validated['proof_file'])
+            : '';
+
+        if ($storedPath === '') {
             $this->proofErrorMessage = 'File bukti pembayaran tidak valid.';
+
+            return;
+        }
+
+        $rawAmount = trim((string) ($validated['paid_amount'] ?? '0'));
+        if (! is_numeric($rawAmount) || bccomp(bcadd($rawAmount, '0', 4), '0.0000', 4) <= 0) {
+            Storage::disk('public')->delete($storedPath);
+            $this->proofErrorMessage = 'Nominal transfer harus lebih besar dari Rp 0.';
 
             return;
         }
@@ -890,33 +973,47 @@ class PublicOrderPaymentPage extends Page
             ->where('company_id', $this->companyId)
             ->findOrFail($this->orderId);
 
-        $storedPath = $this->proofImage->store("payment-proofs/{$this->companyId}", 'public');
-
         try {
             app(OrderPaymentService::class)->submitManualPaymentProof(
                 order: $order,
-                manualPaymentMethodId: (int) $validated['manualPaymentMethodId'],
-                amount: (string) $validated['manualAmount'],
-                proofImagePath: (string) $storedPath,
-                senderName: (string) $validated['senderName'],
-                senderNote: isset($validated['senderNote']) && trim((string) $validated['senderNote']) !== ''
-                    ? trim((string) $validated['senderNote'])
+                manualPaymentMethodId: (int) ($validated['manual_payment_account_id'] ?? 0),
+                amount: $rawAmount,
+                proofImagePath: $storedPath,
+                senderName: trim((string) ($validated['sender_name'] ?? '')),
+                senderNote: isset($validated['notes']) && trim((string) $validated['notes']) !== ''
+                    ? trim((string) $validated['notes'])
                     : null,
             );
 
-            $this->proofImage = null;
-            $this->senderNote = '';
             $this->proofSuccessMessage = 'Bukti Pembayaran Diterima — Menunggu Verifikasi Penjual';
             $this->resetComputedPaymentCaches();
+            $this->fillDefaultManualPaymentForm();
 
             Notification::make()
                 ->title('Bukti Pembayaran Diterima — Menunggu Verifikasi Penjual')
                 ->success()
                 ->send();
         } catch (DomainException|InvalidArgumentException $exception) {
-            Storage::disk('public')->delete((string) $storedPath);
+            Storage::disk('public')->delete($storedPath);
             $this->proofErrorMessage = $exception->getMessage();
         }
+    }
+
+    /**
+     * Populate or reset the manual payment confirmation Filament schema to clean default values.
+     */
+    private function fillDefaultManualPaymentForm(): void
+    {
+        $summary = $this->orderSummary;
+        $methods = $this->manualMethods;
+
+        $this->manualPaymentForm->fill([
+            'manual_payment_account_id' => $methods[0]['id'] ?? null,
+            'paid_amount' => $this->formatEditableAmount((string) $summary['remaining_balance_raw']),
+            'sender_name' => '',
+            'notes' => '',
+            'proof_file' => null,
+        ]);
     }
 
     /**

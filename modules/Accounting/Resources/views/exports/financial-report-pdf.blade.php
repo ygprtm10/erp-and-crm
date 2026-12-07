@@ -20,6 +20,13 @@
                 padding-bottom: 10px;
                 margin-bottom: 16px;
             }
+            .company-logo {
+                display: block;
+                max-height: 48px;
+                max-width: 160px;
+                object-fit: contain;
+                margin: 0 0 6px 0;
+            }
             .company-name {
                 font-size: 14px;
                 font-weight: 700;
@@ -122,6 +129,9 @@
     <body>
         <!-- Document header with company identity and period metadata -->
         <div class="header">
+            @if (! empty($company_logo_data_uri))
+                <img src="{{ $company_logo_data_uri }}" alt="{{ $company_name }}" class="company-logo" />
+            @endif
             <p class="company-name">{{ $company_name }}</p>
             <p class="report-title">{{ $report_title }}</p>
             <p class="meta-row">{{ $period_label }}</p>

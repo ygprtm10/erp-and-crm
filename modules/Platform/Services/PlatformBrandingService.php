@@ -8,6 +8,7 @@ use Filament\Support\Colors\Color;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Modules\Platform\Models\LandingSiteSetting;
 use PDOException;
 
@@ -66,6 +67,21 @@ class PlatformBrandingService
     ];
 
     /**
+     * Strictly allowed raster MIME types for DomPDF Base64 Data URI embedding.
+     *
+     * @var list<string>
+     */
+    private const ALLOWED_PDF_MIMES = [
+        'image/png',
+        'image/jpeg',
+    ];
+
+    /**
+     * Storage directory prefix for platform branding assets managed via Backoffice.
+     */
+    private const BRANDING_STORAGE_PREFIX = 'platform-branding/';
+
+    /**
      * Return the active platform brand name configured in Backoffice (defaults to NusaERP).
      */
     public function getBrandName(): string
@@ -83,6 +99,90 @@ class PlatformBrandingService
         return $this->normalizeScope($scope) === self::SCOPE_BACKOFFICE
             ? "{$brandName} Backoffice"
             : $brandName;
+    }
+
+    /**
+     * Return the public URL of the primary (Light Mode) platform logo when the file exists on disk 'public'.
+     */
+    public function getLogoLightUrl(): ?string
+    {
+        $path = $this->resolveBrandingPayload()['logo_light_path'];
+
+        return $this->resolveExistingPublicUrl($path);
+    }
+
+    /**
+     * Return the public URL of the Dark Mode platform logo, gracefully falling back to the primary Light Mode logo.
+     */
+    public function getLogoDarkUrl(): ?string
+    {
+        $darkPath = $this->resolveBrandingPayload()['logo_dark_path'];
+        $darkUrl = $this->resolveExistingPublicUrl($darkPath);
+
+        if ($darkUrl !== null) {
+            return $darkUrl;
+        }
+
+        return $this->getLogoLightUrl();
+    }
+
+    /**
+     * Return the public URL of the configured browser tab favicon when the file exists on disk 'public'.
+     */
+    public function getFaviconUrl(): ?string
+    {
+        $path = $this->resolveBrandingPayload()['favicon_path'];
+
+        return $this->resolveExistingPublicUrl($path);
+    }
+
+    /**
+     * Return a DomPDF-safe Base64 Data URI for the primary platform logo read locally from public storage.
+     */
+    public function getPdfLogoDataUri(): ?string
+    {
+        $path = $this->resolveBrandingPayload()['logo_light_path'];
+
+        if ($path === null || ! Storage::disk('public')->exists($path)) {
+            return null;
+        }
+
+        $binary = Storage::disk('public')->get($path);
+
+        if (! is_string($binary) || $binary === '') {
+            return null;
+        }
+
+        $info = @getimagesizefromstring($binary);
+        $mime = is_array($info) && isset($info['mime']) ? strtolower((string) $info['mime']) : null;
+
+        if ($mime === null || ! in_array($mime, self::ALLOWED_PDF_MIMES, true)) {
+            return null;
+        }
+
+        return 'data:'.$mime.';base64,'.base64_encode($binary);
+    }
+
+    /**
+     * Safely delete replaced or cleared platform branding image files from disk 'public'.
+     *
+     * @param  array<string, string|null>  $previousPaths
+     * @param  array<string, string|null>  $nextPaths
+     */
+    public function deleteReplacedBrandingFiles(array $previousPaths, array $nextPaths): void
+    {
+        foreach ($previousPaths as $key => $previousRaw) {
+            $previous = $this->normalizeStoragePath($previousRaw);
+            $next = $this->normalizeStoragePath($nextPaths[$key] ?? null);
+
+            if ($previous === null || $previous === $next) {
+                continue;
+            }
+
+            if (str_starts_with($previous, self::BRANDING_STORAGE_PREFIX) && Storage::disk('public')->exists($previous)) {
+                Storage::disk('public')->delete($previous);
+            }
+        }
     }
 
     /**
@@ -174,7 +274,14 @@ class PlatformBrandingService
     /**
      * Load the cached plain-array branding payload safely while remaining resilient during initial CLI migrations.
      *
-     * @return array{brand_name: string, app_primary_color: string, backoffice_primary_color: string}
+     * @return array{
+     *     brand_name: string,
+     *     app_primary_color: string,
+     *     backoffice_primary_color: string,
+     *     logo_light_path: string|null,
+     *     logo_dark_path: string|null,
+     *     favicon_path: string|null
+     * }
      */
     private function resolveBrandingPayload(): array
     {
@@ -183,6 +290,9 @@ class PlatformBrandingService
         if (
             is_array($cached)
             && isset($cached['brand_name'], $cached['app_primary_color'], $cached['backoffice_primary_color'])
+            && array_key_exists('logo_light_path', $cached)
+            && array_key_exists('logo_dark_path', $cached)
+            && array_key_exists('favicon_path', $cached)
             && is_string($cached['brand_name'])
             && is_string($cached['app_primary_color'])
             && is_string($cached['backoffice_primary_color'])
@@ -191,6 +301,9 @@ class PlatformBrandingService
                 'brand_name' => $this->normalizeBrandName($cached['brand_name']),
                 'app_primary_color' => $this->normalizeHexColor($cached['app_primary_color'], self::DEFAULT_APP_PRIMARY_COLOR),
                 'backoffice_primary_color' => $this->normalizeHexColor($cached['backoffice_primary_color'], self::DEFAULT_BACKOFFICE_PRIMARY_COLOR),
+                'logo_light_path' => $this->normalizeStoragePath(is_string($cached['logo_light_path']) ? $cached['logo_light_path'] : null),
+                'logo_dark_path' => $this->normalizeStoragePath(is_string($cached['logo_dark_path']) ? $cached['logo_dark_path'] : null),
+                'favicon_path' => $this->normalizeStoragePath(is_string($cached['favicon_path']) ? $cached['favicon_path'] : null),
             ];
         }
 
@@ -224,6 +337,9 @@ class PlatformBrandingService
                 isset($raw['backoffice_primary_color']) ? (string) $raw['backoffice_primary_color'] : null,
                 self::DEFAULT_BACKOFFICE_PRIMARY_COLOR,
             ),
+            'logo_light_path' => $this->normalizeStoragePath(isset($raw['logo_light_path']) ? (string) $raw['logo_light_path'] : null),
+            'logo_dark_path' => $this->normalizeStoragePath(isset($raw['logo_dark_path']) ? (string) $raw['logo_dark_path'] : null),
+            'favicon_path' => $this->normalizeStoragePath(isset($raw['favicon_path']) ? (string) $raw['favicon_path'] : null),
         ];
 
         Cache::put(self::CACHE_KEY, $payload, self::CACHE_TTL_SECONDS);
@@ -234,7 +350,14 @@ class PlatformBrandingService
     /**
      * Build the default branding payload when no database row is available yet.
      *
-     * @return array{brand_name: string, app_primary_color: string, backoffice_primary_color: string}
+     * @return array{
+     *     brand_name: string,
+     *     app_primary_color: string,
+     *     backoffice_primary_color: string,
+     *     logo_light_path: string|null,
+     *     logo_dark_path: string|null,
+     *     favicon_path: string|null
+     * }
      */
     private function defaultPayload(): array
     {
@@ -242,7 +365,42 @@ class PlatformBrandingService
             'brand_name' => self::DEFAULT_BRAND_NAME,
             'app_primary_color' => self::DEFAULT_APP_PRIMARY_COLOR,
             'backoffice_primary_color' => self::DEFAULT_BACKOFFICE_PRIMARY_COLOR,
+            'logo_light_path' => null,
+            'logo_dark_path' => null,
+            'favicon_path' => null,
         ];
+    }
+
+    /**
+     * Resolve a public storage URL only if the normalized relative file path exists on disk 'public'.
+     */
+    private function resolveExistingPublicUrl(?string $path): ?string
+    {
+        $clean = $this->normalizeStoragePath($path);
+
+        if ($clean === null || ! Storage::disk('public')->exists($clean)) {
+            return null;
+        }
+
+        return Storage::disk('public')->url($clean);
+    }
+
+    /**
+     * Normalize and validate a relative storage path, rejecting directory traversal segments.
+     */
+    private function normalizeStoragePath(?string $path): ?string
+    {
+        if (! is_string($path)) {
+            return null;
+        }
+
+        $trimmed = ltrim(trim($path), '/');
+
+        if ($trimmed === '' || str_contains($trimmed, '..')) {
+            return null;
+        }
+
+        return $trimmed;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Modules\Platform\Filament\Admin\Resources;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\TextEntry;
@@ -288,35 +289,42 @@ class SubscriptionInvoiceResource extends Resource
                     }),
             ])
             ->recordActions([
-                Action::make('syncMidtrans')
-                    ->label('Sync Status Midtrans')
-                    ->icon(Heroicon::OutlinedArrowPath)
-                    ->color('info')
-                    ->visible(static fn (SaasSubscription $record): bool => $record->status === SubscriptionStatus::Pending)
-                    ->action(static function (SaasSubscription $record): void {
-                        try {
-                            $synced = app(SaasMidtransWebhookService::class)->syncSubscriptionStatusFromMidtrans($record);
+                ActionGroup::make([
+                    ViewAction::make()->label('Detail'),
+                    Action::make('downloadReceiptPdf')
+                        ->label('Unduh Kwitansi PDF')
+                        ->icon(Heroicon::OutlinedDocumentArrowDown)
+                        ->color('gray')
+                        ->url(static fn (SaasSubscription $record): string => route('platform.backoffice.subscriptions.receipt-pdf', [
+                            'subscriptionId' => $record->getKey(),
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('syncMidtrans')
+                        ->label('Sync Status Midtrans')
+                        ->icon(Heroicon::OutlinedArrowPath)
+                        ->color('info')
+                        ->visible(static fn (SaasSubscription $record): bool => $record->status === SubscriptionStatus::Pending)
+                        ->action(static function (SaasSubscription $record): void {
+                            try {
+                                $synced = app(SaasMidtransWebhookService::class)->syncSubscriptionStatusFromMidtrans($record);
 
-                            Notification::make()
-                                ->title("Status {$synced->order_number}: {$synced->status->value}")
-                                ->success()
-                                ->send();
-                        } catch (DomainException $exception) {
-                            Notification::make()
-                                ->title($exception->getMessage())
-                                ->danger()
-                                ->send();
-                        }
-                    }),
-                Action::make('downloadReceiptPdf')
-                    ->label('Unduh Kwitansi PDF')
-                    ->icon(Heroicon::OutlinedDocumentArrowDown)
+                                Notification::make()
+                                    ->title("Status {$synced->order_number}: {$synced->status->value}")
+                                    ->success()
+                                    ->send();
+                            } catch (DomainException $exception) {
+                                Notification::make()
+                                    ->title($exception->getMessage())
+                                    ->danger()
+                                    ->send();
+                            }
+                        }),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
                     ->color('gray')
-                    ->url(static fn (SaasSubscription $record): string => route('platform.backoffice.subscriptions.receipt-pdf', [
-                        'subscriptionId' => $record->getKey(),
-                    ]))
-                    ->openUrlInNewTab(),
-                ViewAction::make()->label('Detail'),
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

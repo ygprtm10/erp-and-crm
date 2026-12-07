@@ -46,19 +46,32 @@
         <!-- Top merchant identity, order metadata, and live payment status badge -->
         <x-filament::section>
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div class="space-y-1">
-                    <p class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        Pembayaran Pesanan Resmi
-                    </p>
-                    <h1 class="text-xl font-bold tracking-tight text-gray-950 sm:text-2xl dark:text-white">
-                        {{ $this->companyName }}
-                    </h1>
-                    <p class="text-sm text-gray-600 dark:text-gray-400">
-                        No. Order:
-                        <span class="font-mono font-semibold text-gray-950 dark:text-white">{{ $this->orderSummary['order_number'] }}</span>
-                        <span class="mx-1.5 text-gray-400 dark:text-gray-500">&bull;</span>
-                        <span>{{ $this->orderSummary['created_at_label'] }}</span>
-                    </p>
+                <div class="flex items-start gap-3.5">
+                    @if ($this->companyLogoUrl)
+                        <img
+                            src="{{ $this->companyLogoUrl }}"
+                            alt="{{ $this->companyName }}"
+                            class="mt-0.5 h-10 w-auto max-w-[160px] shrink-0 rounded object-contain"
+                        />
+                    @else
+                        <span class="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-xs font-bold tracking-wider text-gray-700 dark:border-white/10 dark:bg-white/10 dark:text-gray-200">
+                            {{ $this->companyInitials }}
+                        </span>
+                    @endif
+                    <div class="space-y-1">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                            Pembayaran Pesanan Resmi
+                        </p>
+                        <h1 class="text-xl font-bold tracking-tight text-gray-950 sm:text-2xl dark:text-white">
+                            {{ $this->companyName }}
+                        </h1>
+                        <p class="text-sm text-gray-600 dark:text-gray-400">
+                            No. Order:
+                            <span class="font-mono font-semibold text-gray-950 dark:text-white">{{ $this->orderSummary['order_number'] }}</span>
+                            <span class="mx-1.5 text-gray-400 dark:text-gray-500">&bull;</span>
+                            <span>{{ $this->orderSummary['created_at_label'] }}</span>
+                        </p>
+                    </div>
                 </div>
 
                 <div class="flex shrink-0 flex-wrap items-center gap-2">
@@ -671,7 +684,7 @@
                                                         &bull; NMID: <span class="font-mono">{{ $method['qris_nmid'] }}</span>
                                                     @endif
                                                 </p>
-                                                @if ($method['qris_image_url'])
+                                                @if ($method['has_qris_image'] && $method['qris_image_url'])
                                                     <div class="flex flex-col items-center gap-2 py-2">
                                                         <img
                                                             src="{{ $method['qris_image_url'] }}"
@@ -690,6 +703,17 @@
                                                             Unduh Gambar QRIS
                                                         </x-filament::button>
                                                     </div>
+                                                @else
+                                                    <!-- Graceful fallback box when no physical QRIS image exists on public storage -->
+                                                    <div class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center dark:border-white/15 dark:bg-white/5">
+                                                        <x-filament::icon
+                                                            icon="heroicon-o-qr-code"
+                                                            class="h-8 w-8 text-gray-400 dark:text-gray-500"
+                                                        />
+                                                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                                                            Gambar QRIS belum tersedia
+                                                        </p>
+                                                    </div>
                                                 @endif
                                             </div>
                                         @endif
@@ -702,7 +726,7 @@
                                     </div>
                                 @endforeach
 
-                                <!-- Proof upload and verification submission form -->
+                                <!-- Native Filament 5 schema proof upload and verification submission form -->
                                 <form wire:submit="submitManualProof" class="space-y-4 border-t border-gray-200 pt-5 dark:border-white/10">
                                     <h3 class="text-sm font-semibold text-gray-950 dark:text-white">
                                         Konfirmasi &amp; Unggah Bukti Pembayaran
@@ -720,107 +744,22 @@
                                         </div>
                                     @endif
 
-                                    <div class="space-y-1.5">
-                                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                                            Tujuan Pembayaran *
-                                        </label>
-                                        <x-filament::input.wrapper>
-                                            <x-filament::input.select wire:model="manualPaymentMethodId" required>
-                                                @foreach ($this->manualMethods as $method)
-                                                    <option value="{{ $method['id'] }}">
-                                                        {{ $method['label'] }} ({{ $method['type_label'] }})
-                                                    </option>
-                                                @endforeach
-                                            </x-filament::input.select>
-                                        </x-filament::input.wrapper>
-                                        @error('manualPaymentMethodId')
-                                            <p class="text-xs text-danger-600 dark:text-danger-400">{{ $message }}</p>
-                                        @enderror
-                                    </div>
-
-                                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                        <div class="space-y-1.5">
-                                            <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                                                Nominal Transfer (IDR) *
-                                            </label>
-                                            <x-filament::input.wrapper>
-                                                <x-filament::input
-                                                    type="number"
-                                                    step="1"
-                                                    min="1"
-                                                    wire:model="manualAmount"
-                                                    required
-                                                    class="tabular-nums"
-                                                />
-                                            </x-filament::input.wrapper>
-                                            @error('manualAmount')
-                                                <p class="text-xs text-danger-600 dark:text-danger-400">{{ $message }}</p>
-                                            @enderror
-                                        </div>
-
-                                        <div class="space-y-1.5">
-                                            <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                                                Nama Pengirim / Pemilik Rekening *
-                                            </label>
-                                            <x-filament::input.wrapper>
-                                                <x-filament::input
-                                                    type="text"
-                                                    wire:model="senderName"
-                                                    required
-                                                    placeholder="Contoh: Budi Santoso"
-                                                />
-                                            </x-filament::input.wrapper>
-                                            @error('senderName')
-                                                <p class="text-xs text-danger-600 dark:text-danger-400">{{ $message }}</p>
-                                            @enderror
-                                        </div>
-                                    </div>
-
-                                    <div class="space-y-1.5">
-                                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                                            Catatan Tambahan (Opsional)
-                                        </label>
-                                        <x-filament::input.wrapper>
-                                            <x-filament::input
-                                                type="text"
-                                                wire:model="senderNote"
-                                                placeholder="Misal: Transfer via BCA Mobile pukul 14:20"
-                                            />
-                                        </x-filament::input.wrapper>
-                                        @error('senderNote')
-                                            <p class="text-xs text-danger-600 dark:text-danger-400">{{ $message }}</p>
-                                        @enderror
-                                    </div>
-
-                                    <div class="space-y-1.5">
-                                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                                            Foto / Screenshot Bukti Transfer (JPG/PNG/WEBP, maks. 2 MB) *
-                                        </label>
-                                        <input
-                                            type="file"
-                                            wire:model="proofImage"
-                                            accept="image/jpeg,image/png,image/webp"
-                                            required
-                                            class="block w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-700 file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-primary-500 dark:border-white/10 dark:bg-white/5 dark:text-gray-300"
-                                        />
-                                        @error('proofImage')
-                                            <p class="text-xs text-danger-600 dark:text-danger-400">{{ $message }}</p>
-                                        @enderror
-                                    </div>
+                                    <!-- Rendered native Filament 5 manual payment confirmation schema with FileUpload preview -->
+                                    {{ $this->manualPaymentForm }}
 
                                     <div class="flex justify-end pt-2">
                                         <x-filament::button
                                             type="submit"
                                             wire:loading.attr="disabled"
-                                            wire:target="submitManualProof,proofImage"
+                                            wire:target="submitManualProof,manualPaymentData.proof_file"
                                             color="primary"
                                             icon="heroicon-m-paper-airplane"
                                             class="w-full justify-center sm:w-auto"
                                         >
-                                            <span wire:loading.remove wire:target="submitManualProof,proofImage">
+                                            <span wire:loading.remove wire:target="submitManualProof,manualPaymentData.proof_file">
                                                 Kirim Bukti Pembayaran
                                             </span>
-                                            <span wire:loading wire:target="submitManualProof,proofImage">
+                                            <span wire:loading wire:target="submitManualProof,manualPaymentData.proof_file">
                                                 Mengunggah Bukti Pembayaran...
                                             </span>
                                         </x-filament::button>

@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -458,8 +459,15 @@ class PurchaseBillResource extends Resource
                 TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
-                ViewAction::make(),
-                ...static::getWorkflowActions(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    ...static::getWorkflowActions(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

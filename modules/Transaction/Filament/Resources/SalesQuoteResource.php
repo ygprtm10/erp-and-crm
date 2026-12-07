@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
@@ -451,10 +452,17 @@ class SalesQuoteResource extends Resource
                 TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make()
-                    ->visible(static fn (SalesQuote $record): bool => static::canEdit($record)),
-                ...static::getWorkflowActions(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (SalesQuote $record): bool => static::canEdit($record)),
+                    ...static::getWorkflowActions(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 
@@ -569,6 +577,12 @@ class SalesQuoteResource extends Resource
                         $action->halt();
                     }
                 }),
+            Action::make('viewConvertedOrder')
+                ->label('Lihat Tagihan')
+                ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                ->color('success')
+                ->visible(static fn (SalesQuote $record): bool => $record->status === SalesQuoteStatus::Converted && $record->converted_order_id !== null)
+                ->url(static fn (SalesQuote $record): string => OrderResource::getUrl('view', ['record' => $record->converted_order_id])),
             Action::make('markAsRejected')
                 ->label('Tandai Ditolak')
                 ->icon(Heroicon::OutlinedXCircle)
@@ -592,12 +606,6 @@ class SalesQuoteResource extends Resource
                         $action->halt();
                     }
                 }),
-            Action::make('viewConvertedOrder')
-                ->label('Lihat Tagihan')
-                ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
-                ->color('success')
-                ->visible(static fn (SalesQuote $record): bool => $record->status === SalesQuoteStatus::Converted && $record->converted_order_id !== null)
-                ->url(static fn (SalesQuote $record): string => OrderResource::getUrl('view', ['record' => $record->converted_order_id])),
         ];
     }
 

@@ -10,6 +10,7 @@ use Dompdf\Dompdf;
 use Dompdf\Options;
 use InvalidArgumentException;
 use Modules\Core\Models\Tag;
+use Modules\Platform\Services\CompanyLogoService;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -43,6 +44,7 @@ class FinancialReportExportService
 
         $html = view('accounting::exports.financial-report-pdf', [
             'company_name' => $dataset['company_name'],
+            'company_logo_data_uri' => app(CompanyLogoService::class)->getPdfDataUri($company),
             'report_title' => $dataset['report_title'],
             'period_label' => $dataset['period_label'],
             'generated_at_label' => $dataset['generated_at_label'],

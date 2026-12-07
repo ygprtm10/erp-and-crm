@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Transaction\Filament\Resources\OrderResource\RelationManagers;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
@@ -122,21 +123,28 @@ class OrderPaymentsRelationManager extends RelationManager
                     ->imageHeight(40),
             ])
             ->recordActions([
-                Action::make('viewPaymentInstruction')
-                    ->label('Instruksi Bayar')
-                    ->icon(Heroicon::OutlinedQrCode)
-                    ->color('primary')
-                    ->visible(static fn (Payment $record): bool => $record->status === PaymentTransactionStatus::Pending
-                        && (filled($record->payment_url) || filled($record->snap_token) || filled($record->qris_string) || filled($record->va_number)))
-                    ->modalHeading(static fn (Payment $record): string => 'Instruksi Pembayaran • '.($record->gateway_reference ?? 'Midtrans'))
-                    ->modalSubmitAction(false)
-                    ->modalCancelActionLabel('Tutup')
-                    ->modalContent(fn (Payment $record): View => view('transaction::filament.partials.payment-instruction-modal', [
-                        'instruction' => $this->buildInstructionPayload($record),
-                    ])),
-                PaymentVerificationResource::makeViewProofAction(),
-                PaymentVerificationResource::makeApprovePaymentAction(),
-                PaymentVerificationResource::makeRejectPaymentAction(),
+                ActionGroup::make([
+                    Action::make('viewPaymentInstruction')
+                        ->label('Instruksi Bayar')
+                        ->icon(Heroicon::OutlinedQrCode)
+                        ->color('primary')
+                        ->visible(static fn (Payment $record): bool => $record->status === PaymentTransactionStatus::Pending
+                            && (filled($record->payment_url) || filled($record->snap_token) || filled($record->qris_string) || filled($record->va_number)))
+                        ->modalHeading(static fn (Payment $record): string => 'Instruksi Pembayaran • '.($record->gateway_reference ?? 'Midtrans'))
+                        ->modalSubmitAction(false)
+                        ->modalCancelActionLabel('Tutup')
+                        ->modalContent(fn (Payment $record): View => view('transaction::filament.partials.payment-instruction-modal', [
+                            'instruction' => $this->buildInstructionPayload($record),
+                        ])),
+                    PaymentVerificationResource::makeViewProofAction(),
+                    PaymentVerificationResource::makeApprovePaymentAction(),
+                    PaymentVerificationResource::makeRejectPaymentAction(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

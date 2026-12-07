@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -476,8 +477,15 @@ class OrderResource extends Resource
                     }),
             ])
             ->recordActions([
-                ViewAction::make(),
-                ...static::getWorkflowActions(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    ...static::getWorkflowActions(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 
@@ -489,6 +497,36 @@ class OrderResource extends Resource
     public static function getWorkflowActions(): array
     {
         return [
+            Action::make('printPdf')
+                ->label('Cetak PDF')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->color('gray')
+                ->url(static function (Order $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.order-pdf', [
+                        'company' => $companySlug,
+                        'orderId' => $record->getKey(),
+                    ]);
+                }, shouldOpenInNewTab: true),
+            Action::make('printPosReceipt')
+                ->label('Cetak Struk')
+                ->icon(Heroicon::OutlinedReceiptPercent)
+                ->color('info')
+                ->visible(static fn (Order $record): bool => $record->channel === OrderChannel::Pos)
+                ->url(static function (Order $record): string {
+                    $companySlug = $record->company?->slug
+                        ?? Company::query()->whereKey($record->company_id)->value('slug')
+                        ?? Filament::getTenant()?->slug;
+
+                    return route('transaction.print.pos-receipt', [
+                        'company' => $companySlug,
+                        'orderId' => $record->getKey(),
+                        'width' => 80,
+                    ]);
+                }, shouldOpenInNewTab: true),
             Action::make('recordPayment')
                 ->label('Catat Pembayaran')
                 ->icon(Heroicon::OutlinedBanknotes)
@@ -740,36 +778,6 @@ class OrderResource extends Resource
                         $action->halt();
                     }
                 }),
-            Action::make('printPdf')
-                ->label('Cetak PDF')
-                ->icon(Heroicon::OutlinedPrinter)
-                ->color('gray')
-                ->url(static function (Order $record): string {
-                    $companySlug = $record->company?->slug
-                        ?? Company::query()->whereKey($record->company_id)->value('slug')
-                        ?? Filament::getTenant()?->slug;
-
-                    return route('transaction.print.order-pdf', [
-                        'company' => $companySlug,
-                        'orderId' => $record->getKey(),
-                    ]);
-                }, shouldOpenInNewTab: true),
-            Action::make('printPosReceipt')
-                ->label('Cetak Struk')
-                ->icon(Heroicon::OutlinedReceiptPercent)
-                ->color('info')
-                ->visible(static fn (Order $record): bool => $record->channel === OrderChannel::Pos)
-                ->url(static function (Order $record): string {
-                    $companySlug = $record->company?->slug
-                        ?? Company::query()->whereKey($record->company_id)->value('slug')
-                        ?? Filament::getTenant()?->slug;
-
-                    return route('transaction.print.pos-receipt', [
-                        'company' => $companySlug,
-                        'orderId' => $record->getKey(),
-                        'width' => 80,
-                    ]);
-                }, shouldOpenInNewTab: true),
             Action::make('copyPaymentLink')
                 ->label('Salin Link Bayar & Konfirmasi')
                 ->icon(Heroicon::OutlinedLink)

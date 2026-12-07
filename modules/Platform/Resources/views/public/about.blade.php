@@ -1,17 +1,17 @@
 <!-- About page highlighting product mission, BYOG Zero Fund Holding security, about_showcase media slot, and CMS contacts -->
 <x-landing.layout :layout="$layout">
     <!-- About hero -->
-    <section class="border-b border-gray-200 bg-white py-16 dark:border-white/10 dark:bg-gray-900">
+    <section class="border-b border-zinc-200 bg-white py-16 dark:border-white/10 dark:bg-[#18181B]">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
                 <div class="lg:col-span-6">
                     <p class="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                         {{ __('landing.about.eyebrow') }}
                     </p>
-                    <h1 class="mt-3 text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-4xl">
+                    <h1 class="mt-3 text-3xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
                         {{ __('landing.about.title') }}
                     </h1>
-                    <p class="mt-4 text-base leading-relaxed text-gray-600 dark:text-gray-400">
+                    <p class="mt-4 text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
                         {{ __('landing.about.subtitle') }}
                     </p>
                 </div>
@@ -26,21 +26,21 @@
     <!-- Zero Fund Holding security & accounting architecture pillars -->
     <section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div class="max-w-2xl">
-            <h2 class="text-2xl font-bold tracking-tight text-gray-950 dark:text-white">
+            <h2 class="text-2xl font-bold tracking-tight text-zinc-950 dark:text-white">
                 {{ __('landing.about.byog_title') }}
             </h2>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+            <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
                 {{ __('landing.about.byog_subtitle') }}
             </p>
         </div>
 
         <div class="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
             @foreach ($page['pillars'] as $pillar)
-                <article class="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/10 dark:bg-gray-900">
-                    <h3 class="text-base font-bold text-gray-950 dark:text-white">
+                <article class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-white/10 dark:bg-[#18181B]">
+                    <h3 class="text-base font-bold text-zinc-950 dark:text-white">
                         {{ $pillar['title'] }}
                     </h3>
-                    <p class="mt-2.5 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+                    <p class="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                         {{ $pillar['summary'] }}
                     </p>
                 </article>
@@ -48,13 +48,13 @@
         </div>
 
         <!-- CMS-managed contact box -->
-        <div class="mt-14 rounded-2xl border border-gray-200 bg-white p-8 dark:border-white/10 dark:bg-gray-900">
+        <div class="mt-14 rounded-2xl border border-zinc-200 bg-white p-8 dark:border-white/10 dark:bg-[#18181B]">
             <div class="grid grid-cols-1 gap-8 md:grid-cols-2">
                 <div>
-                    <h2 class="text-xl font-bold text-gray-950 dark:text-white">
+                    <h2 class="text-xl font-bold text-zinc-950 dark:text-white">
                         {{ __('landing.about.contact_title') }}
                     </h2>
-                    <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+                    <p class="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                         {{ __('landing.about.contact_subtitle') }}
                     </p>
                     @if (! empty($layout['contact']['whatsapp_url']))
@@ -75,20 +75,20 @@
                 <dl class="space-y-4 text-sm">
                     @if (! empty($layout['contact']['support_email']))
                         <div>
-                            <dt class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Email</dt>
-                            <dd class="mt-1 font-medium text-gray-950 dark:text-white">{{ $layout['contact']['support_email'] }}</dd>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Email</dt>
+                            <dd class="mt-1 font-medium text-zinc-950 dark:text-white">{{ $layout['contact']['support_email'] }}</dd>
                         </div>
                     @endif
                     @if (! empty($layout['contact']['whatsapp_number']))
                         <div>
-                            <dt class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">WhatsApp</dt>
-                            <dd class="mt-1 font-medium tabular-nums text-gray-950 dark:text-white">{{ $layout['contact']['whatsapp_number'] }}</dd>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">WhatsApp</dt>
+                            <dd class="mt-1 font-medium tabular-nums text-zinc-950 dark:text-white">{{ $layout['contact']['whatsapp_number'] }}</dd>
                         </div>
                     @endif
                     @if (! empty($layout['contact']['office_address']))
                         <div>
-                            <dt class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Alamat</dt>
-                            <dd class="mt-1 text-gray-700 dark:text-gray-300">{{ $layout['contact']['office_address'] }}</dd>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Alamat</dt>
+                            <dd class="mt-1 text-zinc-700 dark:text-zinc-300">{{ $layout['contact']['office_address'] }}</dd>
                         </div>
                     @endif
                 </dl>

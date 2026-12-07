@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
@@ -228,95 +229,102 @@ class ExpenseResource extends Resource
                 TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
-                Action::make('markAsPaid')
-                    ->label('Tandai Dibayar')
-                    ->icon(Heroicon::OutlinedCheckCircle)
-                    ->color('success')
-                    ->visible(static fn (Expense $record): bool => $record->status === ExpenseStatus::Unpaid)
-                    ->requiresConfirmation()
-                    ->schema([
-                        Select::make('payment_account_id')
-                            ->label('Payment Account (Asset)')
-                            ->required()
-                            ->options(static fn (): array => Account::query()
+                ActionGroup::make([
+                    EditAction::make()
+                        ->visible(static fn (Expense $record): bool => static::canEdit($record)),
+                    Action::make('markAsPaid')
+                        ->label('Tandai Dibayar')
+                        ->icon(Heroicon::OutlinedCheckCircle)
+                        ->color('success')
+                        ->visible(static fn (Expense $record): bool => $record->status === ExpenseStatus::Unpaid)
+                        ->requiresConfirmation()
+                        ->schema([
+                            Select::make('payment_account_id')
+                                ->label('Payment Account (Asset)')
+                                ->required()
+                                ->options(static fn (): array => Account::query()
+                                    ->where('type', AccountType::Asset->value)
+                                    ->orderBy('code')
+                                    ->get()
+                                    ->mapWithKeys(static fn (Account $account): array => [
+                                        $account->getKey() => "{$account->code} - {$account->name}",
+                                    ])
+                                    ->all()),
+                        ])
+                        ->action(function (Expense $record, array $data, Action $action): void {
+                            $paymentAccount = Account::query()
                                 ->where('type', AccountType::Asset->value)
-                                ->orderBy('code')
-                                ->get()
-                                ->mapWithKeys(static fn (Account $account): array => [
-                                    $account->getKey() => "{$account->code} - {$account->name}",
-                                ])
-                                ->all()),
-                    ])
-                    ->action(function (Expense $record, array $data, Action $action): void {
-                        $paymentAccount = Account::query()
-                            ->where('type', AccountType::Asset->value)
-                            ->find((int) ($data['payment_account_id'] ?? 0));
+                                ->find((int) ($data['payment_account_id'] ?? 0));
 
-                        if (! $paymentAccount instanceof Account) {
-                            Notification::make()
-                                ->title('Invalid asset payment account selected.')
-                                ->danger()
-                                ->send();
+                            if (! $paymentAccount instanceof Account) {
+                                Notification::make()
+                                    ->title('Invalid asset payment account selected.')
+                                    ->danger()
+                                    ->send();
 
-                            $action->halt();
+                                $action->halt();
 
-                            return;
-                        }
+                                return;
+                            }
 
-                        /** @var User|null $user */
-                        $user = Auth::user();
+                            /** @var User|null $user */
+                            $user = Auth::user();
 
-                        try {
-                            app(ExpenseService::class)->payExpense($record, $paymentAccount, $user);
+                            try {
+                                app(ExpenseService::class)->payExpense($record, $paymentAccount, $user);
 
-                            Notification::make()
-                                ->title('Expense marked as paid and journal posted.')
-                                ->success()
-                                ->send();
-                        } catch (DomainException|InvalidArgumentException $exception) {
-                            Notification::make()
-                                ->title($exception->getMessage())
-                                ->danger()
-                                ->send();
+                                Notification::make()
+                                    ->title('Expense marked as paid and journal posted.')
+                                    ->success()
+                                    ->send();
+                            } catch (DomainException|InvalidArgumentException $exception) {
+                                Notification::make()
+                                    ->title($exception->getMessage())
+                                    ->danger()
+                                    ->send();
 
-                            $action->halt();
-                        }
-                    }),
-                Action::make('updateTags')
-                    ->label('Ubah Tag / Divisi')
-                    ->icon(Heroicon::OutlinedTag)
+                                $action->halt();
+                            }
+                        }),
+                    Action::make('updateTags')
+                        ->label('Ubah Tag / Divisi')
+                        ->icon(Heroicon::OutlinedTag)
+                        ->color('gray')
+                        ->modalHeading(static fn (Expense $record): string => 'Ubah Tag / Divisi • '.$record->expense_number)
+                        ->modalSubmitActionLabel('Simpan Tag')
+                        ->schema([
+                            TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi')
+                                ->default(static fn (Expense $record): array => $record->tags()
+                                    ->withoutGlobalScope('company')
+                                    ->pluck('tags.id')
+                                    ->map(static fn (mixed $id): int => (int) $id)
+                                    ->all()),
+                        ])
+                        ->action(function (Expense $record, array $data, Action $action): void {
+                            try {
+                                $record->syncCompanyTags((array) ($data['tag_ids'] ?? []));
+
+                                Notification::make()
+                                    ->title('Tag / Divisi biaya dan jurnal terkait berhasil diperbarui.')
+                                    ->success()
+                                    ->send();
+                            } catch (InvalidArgumentException|DomainException $exception) {
+                                Notification::make()
+                                    ->title($exception->getMessage())
+                                    ->danger()
+                                    ->send();
+
+                                $action->halt();
+                            }
+                        }),
+                    DeleteAction::make()
+                        ->visible(static fn (Expense $record): bool => static::canDelete($record)),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
                     ->color('gray')
-                    ->modalHeading(static fn (Expense $record): string => 'Ubah Tag / Divisi • '.$record->expense_number)
-                    ->modalSubmitActionLabel('Simpan Tag')
-                    ->schema([
-                        TagFormHelper::makeTagSelect('tag_ids', 'Tag / Divisi')
-                            ->default(static fn (Expense $record): array => $record->tags()
-                                ->withoutGlobalScope('company')
-                                ->pluck('tags.id')
-                                ->map(static fn (mixed $id): int => (int) $id)
-                                ->all()),
-                    ])
-                    ->action(function (Expense $record, array $data, Action $action): void {
-                        try {
-                            $record->syncCompanyTags((array) ($data['tag_ids'] ?? []));
-
-                            Notification::make()
-                                ->title('Tag / Divisi biaya dan jurnal terkait berhasil diperbarui.')
-                                ->success()
-                                ->send();
-                        } catch (InvalidArgumentException|DomainException $exception) {
-                            Notification::make()
-                                ->title($exception->getMessage())
-                                ->danger()
-                                ->send();
-
-                            $action->halt();
-                        }
-                    }),
-                EditAction::make()
-                    ->visible(static fn (Expense $record): bool => static::canEdit($record)),
-                DeleteAction::make()
-                    ->visible(static fn (Expense $record): bool => static::canDelete($record)),
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

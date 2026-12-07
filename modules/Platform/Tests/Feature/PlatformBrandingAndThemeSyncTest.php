@@ -100,11 +100,17 @@ class PlatformBrandingAndThemeSyncTest extends TestCase
         $this->assertStringContainsString("addEventListener('storage'", $backofficeHtml);
         $this->assertStringContainsString("var SHARED_KEY = 'theme';", $backofficeHtml);
 
-        /** Step 4: Verify GET / and GET /harga render "NusaERP", #059669 CSS custom properties, and localStorage 'theme' + storage sync listener. */
+        /** Step 4: Verify GET / and GET /harga render "NusaERP", Inter font, Filament Zinc dark surfaces (#09090B/#18181B), #059669 CSS custom properties, and Dark Mode storage sync. */
         foreach (['/', '/harga'] as $publicPath) {
             $publicHtml = (string) $this->get($publicPath)->assertOk()->getContent();
 
             $this->assertStringContainsString('NusaERP', $publicHtml);
+            $this->assertStringContainsString('fonts.bunny.net/css?family=inter:400,500,600,700,800&display=swap', $publicHtml);
+            $this->assertStringNotContainsString('Instrument Sans', $publicHtml);
+            $this->assertStringContainsString('dark:bg-[#09090B]', $publicHtml);
+            $this->assertStringContainsString('dark:bg-[#18181B]', $publicHtml);
+            $this->assertStringNotContainsString('dark:bg-gray-950', $publicHtml);
+            $this->assertStringNotContainsString('dark:bg-gray-900', $publicHtml);
             $this->assertStringContainsString('--platform-primary-hex: #059669;', $publicHtml);
             $this->assertStringContainsString("--color-blue-600: {$emerald600};", $publicHtml);
             $this->assertStringContainsString("--color-primary-600: {$emerald600};", $publicHtml);

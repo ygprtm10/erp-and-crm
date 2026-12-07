@@ -21,6 +21,13 @@
         border: none;
         vertical-align: top;
     }
+    .company-logo {
+        display: block;
+        max-height: 48px;
+        max-width: 160px;
+        object-fit: contain;
+        margin: 0 0 6px 0;
+    }
     .company-name {
         font-size: 15px;
         font-weight: 700;

@@ -39,10 +39,29 @@ class ApplyPlatformPanelTheme
         app()->forgetInstance(ColorManager::class);
         FilamentColor::clearResolvedInstance(ColorManager::class);
 
-        /** Force the live panel brand name from database settings so sidebar and <title> never fall back to static APP_NAME ("Laravel"). */
-        Filament::getCurrentPanel()?->brandName(
-            $this->brandingService->getPanelBrandName($resolvedScope),
-        );
+        /** Force the live panel brand name, logos, and favicon from database settings so every panel stays synchronized. */
+        $panel = Filament::getCurrentPanel();
+
+        if ($panel !== null) {
+            $panel->brandName(
+                $this->brandingService->getPanelBrandName($resolvedScope),
+            );
+
+            $panel->favicon($this->brandingService->getFaviconUrl());
+
+            $logoLightUrl = $this->brandingService->getLogoLightUrl();
+
+            if ($logoLightUrl !== null) {
+                $panel
+                    ->brandLogo($logoLightUrl)
+                    ->darkModeBrandLogo($this->brandingService->getLogoDarkUrl())
+                    ->brandLogoHeight('2rem');
+            } else {
+                $panel
+                    ->brandLogo(null)
+                    ->darkModeBrandLogo(null);
+            }
+        }
 
         /** Override the panel primary palette dynamically via ColorManager using OKLCH shades generated from the saved hex token. */
         app(ColorManager::class)->register([

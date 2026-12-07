@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -276,10 +277,17 @@ class PaymentVerificationResource extends Resource
                     ]),
             ])
             ->recordActions([
-                ViewAction::make(),
-                static::makeViewProofAction(),
-                static::makeApprovePaymentAction(),
-                static::makeRejectPaymentAction(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    static::makeViewProofAction(),
+                    static::makeApprovePaymentAction(),
+                    static::makeRejectPaymentAction(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

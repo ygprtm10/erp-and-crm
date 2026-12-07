@@ -7,6 +7,7 @@ namespace Modules\Platform\Filament\Admin\Resources;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -290,17 +291,24 @@ class BlogPostResource extends Resource
                     ->label('Artikel Unggulan'),
             ])
             ->recordActions([
-                Action::make('viewOnWebsite')
-                    ->label('Lihat di Website')
-                    ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                ActionGroup::make([
+                    Action::make('viewOnWebsite')
+                        ->label('Lihat di Website')
+                        ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                        ->color('gray')
+                        ->url(
+                            fn (BlogPost $record): string => url('/blog/'.$record->slug),
+                            shouldOpenInNewTab: true,
+                        )
+                        ->visible(fn (BlogPost $record): bool => $record->isPubliclyVisible()),
+                    EditAction::make(),
+                    DeleteAction::make(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
                     ->color('gray')
-                    ->url(
-                        fn (BlogPost $record): string => url('/blog/'.$record->slug),
-                        shouldOpenInNewTab: true,
-                    )
-                    ->visible(fn (BlogPost $record): bool => $record->isPubliclyVisible()),
-                EditAction::make(),
-                DeleteAction::make(),
+                    ->dropdownPlacement('bottom-end'),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

@@ -11,6 +11,7 @@ use Illuminate\Http\Response;
 use Modules\Core\Models\Branch;
 use Modules\Platform\Models\CompanyBankAccount;
 use Modules\Platform\Models\CompanySetting;
+use Modules\Platform\Services\CompanyLogoService;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Transaction\Enums\OrderStatus;
 use Modules\Transaction\Enums\PaymentMethod;
@@ -479,9 +480,9 @@ class DocumentPrintService
     }
 
     /**
-     * Resolve display identity, branch address, phone, and currency from Company, Branch, and CompanySetting.
+     * Resolve display identity, Base64 logo Data URI, branch address, phone, and currency from Company, Branch, and CompanySetting.
      *
-     * @return array{name: string, branch_name: string|null, address: string, phone: string, currency: string}
+     * @return array{name: string, branch_name: string|null, address: string, phone: string, currency: string, logo_data_uri: string|null}
      */
     private function resolveCompanyProfile(Company $company, ?Branch $preferredBranch = null): array
     {
@@ -500,9 +501,10 @@ class DocumentPrintService
         return [
             'name' => $company->name,
             'branch_name' => $branch?->name,
-            'address' => $branch?->address ?: '-',
-            'phone' => $branch?->phone ?: '-',
+            'address' => $branch?->address ?: ($setting?->address ?: '-'),
+            'phone' => $branch?->phone ?: ($setting?->phone ?: '-'),
             'currency' => $setting?->currency ?: 'IDR',
+            'logo_data_uri' => app(CompanyLogoService::class)->getPdfDataUri($company),
         ];
     }
 

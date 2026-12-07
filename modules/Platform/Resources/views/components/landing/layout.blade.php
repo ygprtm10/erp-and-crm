@@ -8,6 +8,11 @@
         <title>{{ $layout['seo']['title'] }}</title>
         <meta name="description" content="{{ $layout['seo']['description'] }}" />
 
+        <!-- Backoffice-managed browser tab favicon when configured -->
+        @if (! empty($layout['brand']['favicon_url']))
+            <link rel="icon" href="{{ $layout['brand']['favicon_url'] }}" />
+        @endif
+
         <!-- Open Graph metadata for social sharing -->
         <meta property="og:type" content="website" />
         <meta property="og:title" content="{{ $layout['seo']['title'] }}" />
@@ -83,6 +88,10 @@
             })();
         </script>
 
+        <!-- Inter webfont matching Filament 5 default typography -->
+        <link rel="preconnect" href="https://fonts.bunny.net" crossorigin />
+        <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800&display=swap" rel="stylesheet" />
+
         @vite(['resources/css/app.css', 'resources/js/app.js'])
 
         <!-- Dynamic Backoffice-managed primary theme CSS custom properties (strictly sanitized OKLCH/hex tokens) -->
@@ -90,7 +99,7 @@
             <style id="platform-theme-variables">{!! $layout['themeCssVariables'] !!}</style>
         @endif
     </head>
-    <body class="min-h-screen bg-gray-50 font-sans text-gray-900 antialiased transition-colors duration-200 dark:bg-gray-950 dark:text-gray-100">
+    <body class="min-h-screen bg-zinc-50 font-sans text-zinc-950 antialiased transition-colors duration-200 dark:bg-[#09090B] dark:text-zinc-100">
         <!-- Full-width slim top announcement bar for active public promo codes (scrolls naturally above sticky navbar) -->
         <x-landing.promo-announcement-bar
             :promos="$layout['announcementPromos'] ?? []"

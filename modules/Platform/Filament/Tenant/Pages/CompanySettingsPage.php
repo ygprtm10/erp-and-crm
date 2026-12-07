@@ -9,6 +9,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -30,6 +31,7 @@ use Modules\Platform\Enums\WhatsAppEventType;
 use Modules\Platform\Enums\WhatsAppLogStatus;
 use Modules\Platform\Filament\Concerns\RequiresCompanyPermission;
 use Modules\Platform\Models\CompanySetting;
+use Modules\Platform\Services\CompanyLogoService;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use UnitEnum;
 
@@ -91,9 +93,12 @@ class CompanySettingsPage extends Page
      */
     public function mount(): void
     {
+        /** @var Company $tenant */
+        $tenant = Filament::getTenant();
         $settings = $this->resolveCurrentTenantSettings();
 
         $this->form->fill([
+            'logo_path' => $tenant->logo_path,
             'currency' => $settings->currency,
             'tax_rate' => $settings->tax_rate,
             'timezone' => $settings->timezone,
@@ -130,6 +135,24 @@ class CompanySettingsPage extends Page
     {
         return $schema
             ->components([
+                Section::make('Identitas & Logo Perusahaan')
+                    ->columns(1)
+                    ->schema([
+                        FileUpload::make('logo_path')
+                            ->label('Logo Perusahaan')
+                            ->disk('public')
+                            ->directory(fn (): string => 'company-logos/'.$this->getCompanyId())
+                            ->visibility('public')
+                            ->image()
+                            ->acceptedFileTypes(['image/png', 'image/jpeg'])
+                            ->maxSize(2048)
+                            ->imagePreviewHeight('100')
+                            ->openable()
+                            ->nullable()
+                            ->columnSpanFull()
+                            ->helperText('Format PNG/JPG, maks. 2 MB. Logo ini otomatis tampil di Tagihan/Invoice PDF, Penawaran, PO, Laporan Keuangan PDF, Struk POS, dan halaman bayar /pay.'),
+                    ]),
+
                 Section::make('Preferensi Umum')
                     ->columns(2)
                     ->schema([
@@ -165,14 +188,8 @@ class CompanySettingsPage extends Page
                             ->label('Nomor WhatsApp / Telepon Usaha')
                             ->nullable()
                             ->maxLength(32)
-                            ->placeholder('Contoh: 081234567890'),
-                        Textarea::make('address')
-                            ->label('Alamat Usaha')
-                            ->nullable()
-                            ->rows(2)
-                            ->maxLength(500)
-                            ->columnSpanFull()
-                            ->placeholder('Alamat lengkap usaha Anda untuk tercetak pada faktur & profil perusahaan'),
+                            ->placeholder('Contoh: 081234567890')
+                            ->columnSpan(static fn (): int => static::hasActivePosModule() ? 1 : 2),
                         Select::make('default_pos_tag_id')
                             ->label('Tag / Divisi Default Kasir POS')
                             ->placeholder('Tanpa Tag Default')
@@ -180,25 +197,30 @@ class CompanySettingsPage extends Page
                             ->searchable()
                             ->preload()
                             ->helperText('Otomatis dipilih di layar Kasir POS agar transaksi kasir langsung masuk ke divisi laporan Laba Rugi yang tepat.')
-                            ->visible(static function (): bool {
-                                $tenant = Filament::getTenant();
-
-                                return $tenant instanceof Company && $tenant->hasActiveModule('pos');
-                            })
+                            ->visible(static fn (): bool => static::hasActivePosModule())
                             ->options(static fn (): array => Tag::query()
                                 ->where('is_active', true)
                                 ->orderBy('name')
                                 ->pluck('name', 'id')
                                 ->all()),
+                        Textarea::make('address')
+                            ->label('Alamat Usaha')
+                            ->nullable()
+                            ->rows(3)
+                            ->maxLength(500)
+                            ->columnSpanFull()
+                            ->placeholder('Alamat lengkap usaha Anda untuk tercetak pada faktur & profil perusahaan'),
                     ]),
 
                 Section::make('Integrasi WhatsApp (Fonnte)')
+                    ->columns(1)
                     ->schema([
                         TextInput::make('fonnte_token')
                             ->label('Fonnte API Token')
                             ->password()
                             ->revealable()
                             ->nullable()
+                            ->columnSpanFull()
                             ->helperText('Disimpan terenkripsi untuk pengiriman notifikasi WhatsApp otomatis.'),
                     ]),
 
@@ -218,8 +240,19 @@ class CompanySettingsPage extends Page
                             ]),
                         Toggle::make('midtrans_is_production')
                             ->label('Production Environment')
+                            ->inline(false)
+                            ->visible(static fn (Get $get): bool => static::isOwnMidtransSelected($get)),
+                        TextInput::make('midtrans_expiry_minutes')
+                            ->label('Masa Berlaku Pembayaran (Menit)')
+                            ->numeric()
+                            ->suffix('menit')
+                            ->default(15)
+                            ->integer()
+                            ->minValue(5)
+                            ->maxValue(1440)
+                            ->required(static fn (Get $get): bool => static::isOwnMidtransSelected($get))
                             ->visible(static fn (Get $get): bool => static::isOwnMidtransSelected($get))
-                            ->columnSpanFull(),
+                            ->helperText('Batas waktu pelanggan menyelesaikan pembayaran Midtrans Snap sebelum otomatis kedaluwarsa.'),
                         TextInput::make('midtrans_merchant_id')
                             ->label('Midtrans Merchant ID')
                             ->visible(static fn (Get $get): bool => static::isOwnMidtransSelected($get))
@@ -248,17 +281,6 @@ class CompanySettingsPage extends Page
                                     $channel->value => $channel->label(),
                                 ])
                                 ->all()),
-                        TextInput::make('midtrans_expiry_minutes')
-                            ->label('Masa Berlaku Pembayaran (Menit)')
-                            ->numeric()
-                            ->suffix('menit')
-                            ->default(15)
-                            ->integer()
-                            ->minValue(5)
-                            ->maxValue(1440)
-                            ->required(static fn (Get $get): bool => static::isOwnMidtransSelected($get))
-                            ->visible(static fn (Get $get): bool => static::isOwnMidtransSelected($get))
-                            ->helperText('Batas waktu pelanggan menyelesaikan pembayaran Midtrans Snap sebelum otomatis kedaluwarsa.'),
                         Placeholder::make('tenant_midtrans_webhook_url')
                             ->label('URL Webhook Transaksi Tenant (BYOG)')
                             ->visible(static fn (Get $get): bool => static::isOwnMidtransSelected($get))
@@ -361,9 +383,15 @@ class CompanySettingsPage extends Page
         }
 
         $state = $this->form->getState();
+        $logoPath = is_string($state['logo_path'] ?? null) && trim($state['logo_path']) !== ''
+            ? trim($state['logo_path'])
+            : null;
+        unset($state['logo_path']);
 
         try {
             app(UpdateCompanySettingsAction::class)->execute($tenant, $state);
+            app(CompanyLogoService::class)->updateCompanyLogo($tenant, $logoPath);
+            $tenant->refresh();
 
             Notification::make()
                 ->title('Pengaturan perusahaan berhasil disimpan.')
@@ -375,6 +403,26 @@ class CompanySettingsPage extends Page
                 ->danger()
                 ->send();
         }
+    }
+
+    /**
+     * Return the active tenant company primary key for isolating uploaded company logos.
+     */
+    public function getCompanyId(): int
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company ? (int) $tenant->getKey() : 0;
+    }
+
+    /**
+     * Determine whether the active tenant has an active POS module entitlement.
+     */
+    private static function hasActivePosModule(): bool
+    {
+        $tenant = Filament::getTenant();
+
+        return $tenant instanceof Company && $tenant->hasActiveModule('pos');
     }
 
     /**

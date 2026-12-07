@@ -30,6 +30,7 @@ use Modules\Transaction\Enums\PaymentGatewayMode;
 use Modules\Transaction\Enums\PaymentStatus;
 use Modules\Transaction\Enums\PaymentTransactionStatus;
 use Modules\Transaction\Events\OrderPaid;
+use Modules\Transaction\Filament\Resources\PaymentVerificationResource;
 use Modules\Transaction\Filament\Resources\PaymentVerificationResource\Pages\ListPaymentVerifications;
 use Modules\Transaction\Livewire\PublicOrderPaymentPage;
 use Modules\Transaction\Models\Order;
@@ -181,18 +182,21 @@ class PublicOrderPaymentPageTest extends TestCase
             ->assertSee('ID1020269988776')
             ->assertDontSee('Bayar Otomatis (Midtrans)');
 
-        /** Act 2: Customer uploads first proof image via Livewire public portal -> enters State C lock. */
+        /** Act 2: Customer uploads first proof image via Filament 5 manualPaymentForm -> enters State C lock. */
         Livewire::test(PublicOrderPaymentPage::class, [
             'companySlug' => $mandiriJasa->slug,
             'orderNumber' => $order->order_number,
         ])
-            ->set('manualPaymentMethodId', $bankMethod->getKey())
-            ->set('manualAmount', '1700000')
-            ->set('senderName', 'Pelanggan Pertama')
-            ->set('senderNote', 'Transfer percobaan 1')
-            ->set('proofImage', UploadedFile::fake()->image('bukti-1.jpg', 600, 800))
+            ->assertSchemaExists('manualPaymentForm')
+            ->fillForm([
+                'manual_payment_account_id' => $bankMethod->getKey(),
+                'paid_amount' => '1700000',
+                'sender_name' => 'Pelanggan Pertama',
+                'notes' => 'Transfer percobaan 1',
+                'proof_file' => UploadedFile::fake()->image('bukti-1.jpg', 600, 800),
+            ], 'manualPaymentForm')
             ->call('submitManualProof')
-            ->assertHasNoErrors()
+            ->assertHasNoFormErrors([], 'manualPaymentForm')
             ->assertSet('paymentViewState', 'waiting_verification')
             ->assertSee('Bukti Pembayaran Diterima — Menunggu Verifikasi Penjual')
             ->assertDontSee('Kirim Bukti Pembayaran');
@@ -205,14 +209,20 @@ class PublicOrderPaymentPageTest extends TestCase
 
         $this->assertSame(PaymentTransactionStatus::WaitingVerification, $firstPayment->status);
         $this->assertNotNull($firstPayment->proof_image_path);
+        $this->assertStringStartsWith("payment-proofs/{$mandiriJasa->getKey()}/", (string) $firstPayment->proof_image_path);
         Storage::disk('public')->assertExists((string) $firstPayment->proof_image_path);
 
-        /** Act 3: Tenant owner rejects first proof with a reason. */
+        /** Act 3: Tenant owner sees the uploaded proof in PaymentVerificationResource and rejects with a reason. */
         $this->actingAs($jasaOwner);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($mandiriJasa, isQuiet: true);
 
+        $proofPayload = PaymentVerificationResource::buildProofPayload($firstPayment);
+        $this->assertNotSame('', $proofPayload['proof_url']);
+        $this->assertStringContainsString((string) $firstPayment->proof_image_path, $proofPayload['proof_url']);
+
         Livewire::test(ListPaymentVerifications::class)
+            ->assertCanSeeTableRecords([$firstPayment])
             ->callAction(TestAction::make('rejectPayment')->table($firstPayment), data: [
                 'rejection_reason' => 'Foto buram, mohon foto ulang resi transfer.',
             ])
@@ -229,12 +239,15 @@ class PublicOrderPaymentPageTest extends TestCase
             'companySlug' => $mandiriJasa->slug,
             'orderNumber' => $order->order_number,
         ])
-            ->set('manualPaymentMethodId', $qrisMethod->getKey())
-            ->set('manualAmount', '1700000')
-            ->set('senderName', 'Pelanggan Revisi')
-            ->set('proofImage', UploadedFile::fake()->image('bukti-2.png', 600, 800))
+            ->fillForm([
+                'manual_payment_account_id' => $qrisMethod->getKey(),
+                'paid_amount' => '1700000',
+                'sender_name' => 'Pelanggan Revisi',
+                'notes' => null,
+                'proof_file' => UploadedFile::fake()->image('bukti-2.png', 600, 800),
+            ], 'manualPaymentForm')
             ->call('submitManualProof')
-            ->assertHasNoErrors()
+            ->assertHasNoFormErrors([], 'manualPaymentForm')
             ->assertSee('Bukti Pembayaran Diterima — Menunggu Verifikasi Penjual');
 
         $secondPayment = Payment::query()
@@ -564,5 +577,135 @@ class PublicOrderPaymentPageTest extends TestCase
 
         $this->assertSame(PaymentStatus::Paid, $order->refresh()->payment_status);
         Event::assertDispatchedTimes(OrderPaid::class, 1);
+    }
+
+    /**
+     * Ensure manualPaymentForm rejects non-image uploads (.pdf/.php) and oversized images (> 2 MB).
+     */
+    public function test_manual_payment_form_rejects_non_image_files_and_oversized_proof_uploads(): void
+    {
+        Storage::fake('public');
+        $this->seed(DatabaseSeeder::class);
+
+        $mandiriJasa = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $mandiriJasa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $mandiriJasa->getKey())->where('sku', 'BRG-RTR-PRO')->firstOrFail();
+        $bankMethod = CompanyBankAccount::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $mandiriJasa->getKey())
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $order = app(OrderCreationService::class)->createOrder(
+            company: $mandiriJasa,
+            branch: $branch,
+            channel: OrderChannel::Invoice,
+            items: [['product_variant_id' => $variant->getKey(), 'qty' => '1']],
+            initialStatus: OrderStatus::Pending,
+        );
+
+        /** Case 1: Reject PDF file upload. */
+        Livewire::test(PublicOrderPaymentPage::class, [
+            'companySlug' => $mandiriJasa->slug,
+            'orderNumber' => $order->order_number,
+        ])
+            ->fillForm([
+                'manual_payment_account_id' => $bankMethod->getKey(),
+                'paid_amount' => '850000',
+                'sender_name' => 'Pengirim PDF',
+                'notes' => 'Coba upload PDF',
+                'proof_file' => UploadedFile::fake()->create('dokumen.pdf', 120, 'application/pdf'),
+            ], 'manualPaymentForm')
+            ->call('submitManualProof')
+            ->assertHasFormErrors(['proof_file'], 'manualPaymentForm');
+
+        /** Case 2: Reject PHP file upload. */
+        Livewire::test(PublicOrderPaymentPage::class, [
+            'companySlug' => $mandiriJasa->slug,
+            'orderNumber' => $order->order_number,
+        ])
+            ->fillForm([
+                'manual_payment_account_id' => $bankMethod->getKey(),
+                'paid_amount' => '850000',
+                'sender_name' => 'Pengirim Script',
+                'proof_file' => UploadedFile::fake()->create('shell.php', 10, 'application/x-httpd-php'),
+            ], 'manualPaymentForm')
+            ->call('submitManualProof')
+            ->assertHasFormErrors(['proof_file'], 'manualPaymentForm');
+
+        /** Case 3: Reject image exceeding 2 MB limit (2048 KB). */
+        Livewire::test(PublicOrderPaymentPage::class, [
+            'companySlug' => $mandiriJasa->slug,
+            'orderNumber' => $order->order_number,
+        ])
+            ->fillForm([
+                'manual_payment_account_id' => $bankMethod->getKey(),
+                'paid_amount' => '850000',
+                'sender_name' => 'Pengirim Besar',
+                'proof_file' => UploadedFile::fake()->image('terlalu-besar.jpg', 800, 800)->size(2500),
+            ], 'manualPaymentForm')
+            ->call('submitManualProof')
+            ->assertHasFormErrors(['proof_file'], 'manualPaymentForm');
+
+        $this->assertSame(
+            0,
+            Payment::query()->withoutGlobalScope('company')->where('order_id', $order->getKey())->count(),
+        );
+    }
+
+    /**
+     * Ensure seeded demo QRIS image exists physically and renders cleanly, while missing QRIS files show a graceful fallback without broken img tags.
+     */
+    public function test_static_qris_card_renders_seeded_image_and_falls_back_gracefully_when_file_missing(): void
+    {
+        Storage::fake('public');
+        $this->seed(DatabaseSeeder::class);
+
+        $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
+        $branch = Branch::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+        $variant = ProductVariant::query()->withoutGlobalScope('company')->where('company_id', $rusunawa->getKey())->firstOrFail();
+
+        $qrisAccount = CompanyBankAccount::query()
+            ->withoutGlobalScope('company')
+            ->where('company_id', $rusunawa->getKey())
+            ->where('type', ManualPaymentMethodType::QrisStatic->value)
+            ->firstOrFail();
+
+        /** Seeded QRIS file must exist physically on the public disk with PNG header bytes. */
+        $this->assertNotNull($qrisAccount->qris_image_path);
+        Storage::disk('public')->assertExists((string) $qrisAccount->qris_image_path);
+        $this->assertStringStartsWith("\x89PNG", (string) Storage::disk('public')->get((string) $qrisAccount->qris_image_path));
+
+        $order = app(OrderCreationService::class)->createOrder(
+            company: $rusunawa,
+            branch: $branch,
+            channel: OrderChannel::Invoice,
+            items: [['product_variant_id' => $variant->getKey(), 'qty' => '1']],
+            initialStatus: OrderStatus::Pending,
+        );
+
+        /** With physical QRIS image present: img tag and Unduh Gambar QRIS button render on manual tab. */
+        Livewire::test(PublicOrderPaymentPage::class, [
+            'companySlug' => $rusunawa->slug,
+            'orderNumber' => $order->order_number,
+        ])
+            ->call('selectPaymentMode', 'manual')
+            ->assertSee('QRIS Kasir Utama')
+            ->assertSee('Unduh Gambar QRIS')
+            ->assertSeeHtml('alt="QRIS QRIS Kasir Utama"')
+            ->assertDontSee('Gambar QRIS belum tersedia');
+
+        /** When the physical QRIS file is removed: graceful fallback renders with no broken img tag or download button. */
+        Storage::disk('public')->delete((string) $qrisAccount->qris_image_path);
+
+        Livewire::test(PublicOrderPaymentPage::class, [
+            'companySlug' => $rusunawa->slug,
+            'orderNumber' => $order->order_number,
+        ])
+            ->call('selectPaymentMode', 'manual')
+            ->assertSee('QRIS Kasir Utama')
+            ->assertSee('Gambar QRIS belum tersedia')
+            ->assertDontSee('Unduh Gambar QRIS')
+            ->assertDontSeeHtml('alt="QRIS QRIS Kasir Utama"');
     }
 }

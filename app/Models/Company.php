@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Filament\Models\Contracts\HasAvatar;
 use Filament\Models\Contracts\HasName;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,6 +30,7 @@ use Modules\Platform\Models\CompanySetting;
 use Modules\Platform\Models\CompanyUser;
 use Modules\Platform\Models\SaasSubscription;
 use Modules\Platform\Models\WhatsAppNotificationLog;
+use Modules\Platform\Services\CompanyLogoService;
 use Modules\Transaction\Models\Order;
 use Modules\Transaction\Models\Payment;
 use Modules\Transaction\Models\PosShift;
@@ -40,10 +42,11 @@ use Modules\Transaction\Models\PosShift;
  * @property string $name
  * @property string $slug
  * @property string|null $custom_domain
+ * @property string|null $logo_path
  * @property bool $is_active
  * @property Carbon|null $trial_ends_at
  */
-class Company extends Model implements HasName
+class Company extends Model implements HasAvatar, HasName
 {
     /** @use HasFactory<CompanyFactory> */
     use HasFactory;
@@ -57,6 +60,7 @@ class Company extends Model implements HasName
         'name',
         'slug',
         'custom_domain',
+        'logo_path',
         'is_active',
         'trial_ends_at',
     ];
@@ -88,6 +92,14 @@ class Company extends Model implements HasName
     public function getFilamentName(): string
     {
         return $this->name;
+    }
+
+    /**
+     * Return the public avatar URL for Filament's tenant switcher when a physical company logo exists.
+     */
+    public function getFilamentAvatarUrl(): ?string
+    {
+        return app(CompanyLogoService::class)->getPublicUrl($this);
     }
 
     /**

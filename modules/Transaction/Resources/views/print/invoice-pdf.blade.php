@@ -11,6 +11,9 @@
         <table class="header-table">
             <tr>
                 <td style="width: 58%;">
+                    @if (! empty($company['logo_data_uri']))
+                        <img src="{{ $company['logo_data_uri'] }}" alt="{{ $company['name'] }}" class="company-logo" />
+                    @endif
                     <p class="company-name">{{ $company['name'] }}</p>
                     @if ($company['branch_name'])
                         <p class="company-meta">{{ $company['branch_name'] }}</p>

@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\ColorPicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -103,6 +104,9 @@ class LandingCmsSettingsPage extends Page
 
         $this->form->fill([
             'brand_name' => $settings->brand_name,
+            'logo_light_path' => $settings->logo_light_path,
+            'logo_dark_path' => $settings->logo_dark_path,
+            'favicon_path' => $settings->favicon_path,
             'app_primary_color' => $appPrimaryColor,
             'app_primary_color_preset' => array_key_exists($appPrimaryColor, PlatformBrandingService::COLOR_PRESETS) ? $appPrimaryColor : null,
             'backoffice_primary_color' => $backofficePrimaryColor,
@@ -183,6 +187,46 @@ class LandingCmsSettingsPage extends Page
                                             ->label('Tagline (English)')
                                             ->required()
                                             ->maxLength(160),
+                                    ]),
+
+                                Section::make('Logo & Favicon Platform')
+                                    ->description('Unggah logo utama, logo khusus Dark Mode (opsional), dan favicon tab browser yang langsung tersinkronisasi ke website publik, seluruh panel Filament, dan Kwitansi PDF.')
+                                    ->columns(['default' => 1, 'md' => 3])
+                                    ->schema([
+                                        FileUpload::make('logo_light_path')
+                                            ->label('Logo Utama (Light Mode)')
+                                            ->disk('public')
+                                            ->directory('platform-branding')
+                                            ->visibility('public')
+                                            ->image()
+                                            ->acceptedFileTypes(['image/png', 'image/jpeg'])
+                                            ->maxSize(2048)
+                                            ->imagePreviewHeight('80')
+                                            ->openable()
+                                            ->nullable()
+                                            ->helperText('PNG transparan disarankan (rasio horizontal, misal 320x80 px). Maks. 2 MB. Dipakai di Website Publik, Panel, dan Kwitansi PDF.'),
+                                        FileUpload::make('logo_dark_path')
+                                            ->label('Logo Dark Mode (Opsional)')
+                                            ->disk('public')
+                                            ->directory('platform-branding')
+                                            ->visibility('public')
+                                            ->image()
+                                            ->acceptedFileTypes(['image/png', 'image/jpeg'])
+                                            ->maxSize(2048)
+                                            ->imagePreviewHeight('80')
+                                            ->openable()
+                                            ->nullable()
+                                            ->helperText('Opsional. Jika dikosongkan, Dark Mode otomatis memakai Logo Utama.'),
+                                        FileUpload::make('favicon_path')
+                                            ->label('Favicon Tab Browser')
+                                            ->disk('public')
+                                            ->directory('platform-branding')
+                                            ->visibility('public')
+                                            ->acceptedFileTypes(['image/png', 'image/x-icon', 'image/vnd.microsoft.icon'])
+                                            ->maxSize(512)
+                                            ->imagePreviewHeight('64')
+                                            ->nullable()
+                                            ->helperText('Format PNG/ICO persegi (64x64 atau 128x128 px). Maks. 512 KB.'),
                                     ]),
 
                                 Section::make('Hero Copy (Bilingual)')
@@ -476,18 +520,39 @@ class LandingCmsSettingsPage extends Page
 
         unset($state['app_primary_color_preset'], $state['backoffice_primary_color_preset']);
 
+        foreach (['logo_light_path', 'logo_dark_path', 'favicon_path'] as $logoField) {
+            if (array_key_exists($logoField, $state)) {
+                $value = is_string($state[$logoField]) ? trim($state[$logoField]) : '';
+                $state[$logoField] = $value !== '' ? $value : null;
+            }
+        }
+
         $settings = LandingSiteSetting::current();
+        $previousBrandingFiles = [
+            'logo_light_path' => $settings->logo_light_path,
+            'logo_dark_path' => $settings->logo_dark_path,
+            'favicon_path' => $settings->favicon_path,
+        ];
+
         $settings->update($state);
+        $branding->deleteReplacedBrandingFiles($previousBrandingFiles, [
+            'logo_light_path' => $settings->logo_light_path,
+            'logo_dark_path' => $settings->logo_dark_path,
+            'favicon_path' => $settings->favicon_path,
+        ]);
         $branding->flushCache();
 
         app(PlatformAuditLogService::class)->record(
             action: 'landing_settings.updated',
-            summary: "Updated website branding and theme colors ({$settings->brand_name})",
+            summary: "Updated website branding, logos, and theme colors ({$settings->brand_name})",
             subject: $settings,
             metadata: [
                 'brand_name' => $settings->brand_name,
                 'app_primary_color' => $settings->app_primary_color,
                 'backoffice_primary_color' => $settings->backoffice_primary_color,
+                'logo_light_path' => $settings->logo_light_path,
+                'logo_dark_path' => $settings->logo_dark_path,
+                'favicon_path' => $settings->favicon_path,
             ],
         );
 

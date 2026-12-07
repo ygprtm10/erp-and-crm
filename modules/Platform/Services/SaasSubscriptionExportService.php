@@ -184,6 +184,7 @@ class SaasSubscriptionExportService
 
         $html = view('platform::exports.subscription-receipt-pdf', [
             'brand_name' => $settings->brand_name,
+            'platform_logo_data_uri' => app(PlatformBrandingService::class)->getPdfLogoDataUri(),
             'support_email' => $settings->support_email ?? '-',
             'office_address' => $settings->office_address ?? '-',
             'order_number' => $subscription->order_number,

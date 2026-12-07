@@ -10,6 +10,7 @@ use BackedEnum;
 use Closure;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -277,12 +278,19 @@ class JournalResource extends Resource
                 TagFormHelper::makeTagFilter(),
             ])
             ->recordActions([
-                ViewAction::make(),
-                ...static::getWorkflowActions(),
-                EditAction::make()
-                    ->visible(static fn (Journal $record): bool => static::canEdit($record)),
-                DeleteAction::make()
-                    ->visible(static fn (Journal $record): bool => static::canDelete($record)),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (Journal $record): bool => static::canEdit($record)),
+                    ...static::getWorkflowActions(),
+                    DeleteAction::make()
+                        ->visible(static fn (Journal $record): bool => static::canDelete($record)),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ]);
     }
 

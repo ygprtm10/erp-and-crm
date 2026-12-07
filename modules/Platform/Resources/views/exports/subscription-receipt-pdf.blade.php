@@ -111,6 +111,13 @@
         <table class="header-table">
             <tr>
                 <td>
+                    @if (! empty($platform_logo_data_uri))
+                        <img
+                            src="{{ $platform_logo_data_uri }}"
+                            alt="{{ $brand_name }}"
+                            style="display: block; max-height: 36px; max-width: 160px; object-fit: contain; margin-bottom: 4px;"
+                        />
+                    @endif
                     <div class="brand">{{ $brand_name }}</div>
                     <div class="muted">{{ $support_email }} &bull; {{ $office_address }}</div>
                 </td>

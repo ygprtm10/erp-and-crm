@@ -77,12 +77,17 @@ class LandingPageDataService
             ? "Hello {$brandName} team, I would like to learn more about your platform."
             : "Halo tim {$brandName}, saya ingin bertanya lebih lanjut mengenai platform ini.";
 
+        $branding = $this->branding();
+
         return [
             'locale' => $lang,
             'brand' => [
                 'name' => $brandName,
                 'initials' => strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $brandName) ?: 'NE', 0, 2)),
                 'tagline' => $brandTagline,
+                'logo_light_url' => $branding->getLogoLightUrl(),
+                'logo_dark_url' => $branding->getLogoDarkUrl(),
+                'favicon_url' => $branding->getFaviconUrl(),
             ],
             'seo' => [
                 'title' => $metaTitle !== null && trim($metaTitle) !== '' ? $metaTitle : $defaultTitle,

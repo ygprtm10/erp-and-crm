@@ -9,6 +9,7 @@ use App\Models\User;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -281,11 +282,18 @@ class CompanyResource extends Resource
                     }),
             ])
             ->recordActions([
-                static::makeManageModulesAction(),
-                static::makeApplyBundleAction(),
-                static::makeExtendTrialAction(),
-                ViewAction::make(),
-                EditAction::make(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    EditAction::make(),
+                    static::makeManageModulesAction(),
+                    static::makeApplyBundleAction(),
+                    static::makeExtendTrialAction(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->dropdownPlacement('bottom-end'),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

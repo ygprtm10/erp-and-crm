@@ -20,11 +20,7 @@ export default defineConfig({
             ],
             fonts: [
                 bunny('Inter', {
-                    weights: [400, 500, 600, 700],
-                    optimizedFallbacks: false,
-                }),
-                bunny('Instrument Sans', {
-                    weights: [400, 500, 600],
+                    weights: [400, 500, 600, 700, 800],
                     optimizedFallbacks: false,
                 }),
             ],

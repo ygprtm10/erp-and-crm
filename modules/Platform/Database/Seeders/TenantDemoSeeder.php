@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Enums\CompanyRole;
@@ -227,6 +228,14 @@ class TenantDemoSeeder extends Seeder
                 ],
             );
 
+        $qrisPath = 'tenant-qris/demo-qris-'.$company->slug.'.png';
+        $this->ensureDemoQrisImageExists(
+            path: $qrisPath,
+            merchantName: $company->name,
+            nmid: (string) $tenantData['bank']['qris_nmid'],
+            seedKey: $company->slug,
+        );
+
         CompanyBankAccount::query()
             ->withoutGlobalScope('company')
             ->updateOrCreate(
@@ -239,7 +248,7 @@ class TenantDemoSeeder extends Seeder
                     'bank_name' => null,
                     'account_number' => null,
                     'account_holder' => $company->name,
-                    'qris_image_path' => 'tenant-qris/demo-qris-'.$company->slug.'.png',
+                    'qris_image_path' => $qrisPath,
                     'qris_nmid' => $tenantData['bank']['qris_nmid'],
                     'instructions' => 'Scan QRIS di atas menggunakan aplikasi e-wallet atau mobile banking Anda, lalu unggah bukti bayar.',
                     'is_active' => true,
@@ -265,5 +274,118 @@ class TenantDemoSeeder extends Seeder
             expiresAt: now()->addYear(),
             status: CompanyModuleStatus::Active,
         );
+    }
+
+    /**
+     * Generate a real deterministic demo QRIS PNG image on the public disk when missing.
+     */
+    private function ensureDemoQrisImageExists(string $path, string $merchantName, string $nmid, string $seedKey): void
+    {
+        if (Storage::disk('public')->exists($path)) {
+            return;
+        }
+
+        $pngBinary = self::generateDemoQrisPngBinary($merchantName, $nmid, $seedKey);
+        Storage::disk('public')->put($path, $pngBinary);
+    }
+
+    /**
+     * Render a crisp deterministic QRIS demo card PNG binary using PHP GD with a safe minimal PNG fallback.
+     */
+    public static function generateDemoQrisPngBinary(string $merchantName, string $nmid, string $seedKey): string
+    {
+        if (! function_exists('imagecreatetruecolor')) {
+            return (string) base64_decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+                true,
+            );
+        }
+
+        $width = 420;
+        $height = 480;
+        $image = imagecreatetruecolor($width, $height);
+
+        $white = (int) imagecolorallocate($image, 255, 255, 255);
+        $ink = (int) imagecolorallocate($image, 15, 23, 42);
+        $muted = (int) imagecolorallocate($image, 100, 116, 139);
+        $border = (int) imagecolorallocate($image, 226, 232, 240);
+        $accent = (int) imagecolorallocate($image, 185, 28, 28);
+
+        imagefilledrectangle($image, 0, 0, $width - 1, $height - 1, $white);
+        imagerectangle($image, 6, 6, $width - 7, $height - 7, $border);
+
+        /** Draw clean top QRIS header banner. */
+        imagefilledrectangle($image, 24, 24, $width - 25, 68, $accent);
+        $headerTitle = 'QRIS DEMO MERCHANT';
+        $headerX = (int) (($width - (strlen($headerTitle) * imagefontwidth(5))) / 2);
+        imagestring($image, 5, max(28, $headerX), 38, $headerTitle, $white);
+
+        /** Draw deterministic 21x21 QR-like finder and data module matrix. */
+        $modules = 21;
+        $cellSize = 12;
+        $gridSize = $modules * $cellSize;
+        $offsetX = (int) (($width - $gridSize) / 2);
+        $offsetY = 92;
+
+        imagerectangle($image, $offsetX - 10, $offsetY - 10, $offsetX + $gridSize + 10, $offsetY + $gridSize + 10, $border);
+
+        $drawFinder = static function (int $gx, int $gy) use ($image, $offsetX, $offsetY, $cellSize, $ink, $white): void {
+            for ($dy = 0; $dy < 7; $dy++) {
+                for ($dx = 0; $dx < 7; $dx++) {
+                    $isOuter = $dx === 0 || $dx === 6 || $dy === 0 || $dy === 6;
+                    $isCenter = $dx >= 2 && $dx <= 4 && $dy >= 2 && $dy <= 4;
+                    $color = ($isOuter || $isCenter) ? $ink : $white;
+                    $px = $offsetX + (($gx + $dx) * $cellSize);
+                    $py = $offsetY + (($gy + $dy) * $cellSize);
+                    imagefilledrectangle($image, $px, $py, $px + $cellSize - 1, $py + $cellSize - 1, $color);
+                }
+            }
+        };
+
+        $drawFinder(0, 0);
+        $drawFinder($modules - 7, 0);
+        $drawFinder(0, $modules - 7);
+
+        $hash = hash('sha256', $seedKey.'|'.$nmid);
+        for ($row = 0; $row < $modules; $row++) {
+            for ($col = 0; $col < $modules; $col++) {
+                $inTopLeft = $row < 8 && $col < 8;
+                $inTopRight = $row < 8 && $col >= $modules - 8;
+                $inBottomLeft = $row >= $modules - 8 && $col < 8;
+
+                if ($inTopLeft || $inTopRight || $inBottomLeft) {
+                    continue;
+                }
+
+                $bitIndex = (($row * $modules) + $col) % 64;
+                $isDark = hexdec($hash[$bitIndex]) % 2 === 0;
+
+                if ($isDark) {
+                    $px = $offsetX + ($col * $cellSize);
+                    $py = $offsetY + ($row * $cellSize);
+                    imagefilledrectangle($image, $px, $py, $px + $cellSize - 1, $py + $cellSize - 1, $ink);
+                }
+            }
+        }
+
+        /** Draw merchant name and NMID footer labels cleanly centered. */
+        $cleanMerchant = strtoupper(substr(trim($merchantName), 0, 34));
+        $merchantX = (int) (($width - (strlen($cleanMerchant) * imagefontwidth(4))) / 2);
+        imagestring($image, 4, max(24, $merchantX), 374, $cleanMerchant, $ink);
+
+        $nmidLine = 'NMID: '.trim($nmid);
+        $nmidX = (int) (($width - (strlen($nmidLine) * imagefontwidth(3))) / 2);
+        imagestring($image, 3, max(24, $nmidX), 402, $nmidLine, $muted);
+
+        $noteLine = 'Simulasi QRIS Statis - Bukan Untuk Pembayaran Nyata';
+        $noteX = (int) (($width - (strlen($noteLine) * imagefontwidth(2))) / 2);
+        imagestring($image, 2, max(20, $noteX), 434, $noteLine, $muted);
+
+        ob_start();
+        imagepng($image);
+        $binary = (string) ob_get_clean();
+        imagedestroy($image);
+
+        return $binary;
     }
 }

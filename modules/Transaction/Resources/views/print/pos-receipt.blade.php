@@ -78,6 +78,14 @@
             .center {
                 text-align: center;
             }
+            .store-logo {
+                display: block;
+                margin: 0 auto 6px auto;
+                max-height: 40px;
+                max-width: 120px;
+                object-fit: contain;
+                filter: grayscale(100%) contrast(120%);
+            }
             .store-name {
                 font-size: 13px;
                 font-weight: 700;
@@ -157,6 +165,9 @@
         <main class="receipt receipt-{{ $width_mm }}">
             <!-- Merchant and branch header -->
             <div class="center">
+                @if (! empty($company['logo_data_uri']))
+                    <img src="{{ $company['logo_data_uri'] }}" alt="{{ $company['name'] }}" class="store-logo" />
+                @endif
                 <p class="store-name">{{ $company['name'] }}</p>
                 @if ($company['branch_name'])
                     <p class="store-meta">{{ $company['branch_name'] }}</p>

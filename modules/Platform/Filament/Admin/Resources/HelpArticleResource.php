@@ -7,6 +7,7 @@ namespace Modules\Platform\Filament\Admin\Resources;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -233,17 +234,24 @@ class HelpArticleResource extends Resource
                 TernaryFilter::make('is_published')->label('Status Terbit'),
             ])
             ->recordActions([
-                Action::make('viewGuide')
-                    ->label('Lihat Panduan')
-                    ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                ActionGroup::make([
+                    Action::make('viewGuide')
+                        ->label('Lihat Panduan')
+                        ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                        ->color('gray')
+                        ->url(
+                            fn (HelpArticle $record): string => url('/bantuan/'.($record->category?->slug ?? 'umum').'/'.$record->slug),
+                            shouldOpenInNewTab: true,
+                        )
+                        ->visible(fn (HelpArticle $record): bool => (bool) $record->is_published && (bool) ($record->category?->is_active ?? false)),
+                    EditAction::make(),
+                    DeleteAction::make(),
+                ])
+                    ->label('Aksi')
+                    ->tooltip('Aksi')
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
                     ->color('gray')
-                    ->url(
-                        fn (HelpArticle $record): string => url('/bantuan/'.($record->category?->slug ?? 'umum').'/'.$record->slug),
-                        shouldOpenInNewTab: true,
-                    )
-                    ->visible(fn (HelpArticle $record): bool => (bool) $record->is_published && (bool) ($record->category?->is_active ?? false)),
-                EditAction::make(),
-                DeleteAction::make(),
+                    ->dropdownPlacement('bottom-end'),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
