@@ -14,11 +14,13 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Modules\Platform\Data\MidtransCredentials;
+use Modules\Platform\Enums\CompanyModuleStatus;
 use Modules\Platform\Enums\GatewayOwner;
 use Modules\Platform\Enums\MidtransCoreChannel;
 use Modules\Platform\Enums\MidtransDisplayMode;
 use Modules\Platform\Enums\MidtransPaymentMode;
 use Modules\Platform\Enums\SubscriptionStatus;
+use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Models\SaasPaymentLog;
@@ -35,12 +37,367 @@ class SaasSubscriptionCheckoutService
 
     private const MAX_DURATION_MONTHS = 60;
 
+    private const SNAP_EXPIRY_MINUTES = 15;
+
     /**
-     * Inject the Platform PaymentGatewayResolver for Platform Midtrans credentials, config, and endpoints.
+     * Core Starter capabilities included across every plan when a bundle has no paid add-on module rows.
+     *
+     * @var list<string>
+     */
+    private const STARTER_CORE_FEATURES = [
+        'Penjualan, Penawaran & Link Pembayaran /pay',
+        'Pembelian & Manajemen Tagihan Utang',
+        'Master Kontak & Katalog Produk',
+        'Manajemen Staf & Hak Akses (RBAC)',
+    ];
+
+    /**
+     * Inject the Platform PaymentGatewayResolver, PlatformPaymentConfigService, and webhook/sync service.
      */
     public function __construct(
         private readonly PaymentGatewayResolver $paymentGatewayResolver,
+        private readonly SaasMidtransWebhookService $webhookService,
+        private readonly PlatformPaymentConfigService $configService,
     ) {}
+
+    /**
+     * Preview checkout pricing, yearly savings, included modules, and estimated validity period without mutating the database.
+     *
+     * @return array{
+     *     item_type: string,
+     *     item_id: int,
+     *     item_name: string,
+     *     item_description: string,
+     *     included_module_names: list<string>,
+     *     billing_cycle: string,
+     *     billing_cycle_label: string,
+     *     duration_months: int,
+     *     subtotal_raw: string,
+     *     discount_raw: string,
+     *     total_raw: string,
+     *     subtotal_formatted: string,
+     *     discount_formatted: string,
+     *     has_discount: bool,
+     *     total_formatted: string,
+     *     savings_percent: int,
+     *     savings_badge: string|null,
+     *     effective_from_formatted: string,
+     *     effective_until_formatted: string,
+     *     effective_period_text: string
+     * }
+     */
+    public function previewCheckout(
+        Company $company,
+        string $itemType,
+        int $itemId,
+        string $billingCycle = 'monthly',
+    ): array {
+        $normalizedType = strtolower(trim($itemType));
+        $normalizedCycle = strtolower(trim($billingCycle));
+
+        if (! in_array($normalizedType, ['bundle', 'module'], true)) {
+            throw new InvalidArgumentException("Unsupported checkout item type [{$itemType}].");
+        }
+
+        if (! in_array($normalizedCycle, ['monthly', 'yearly'], true)) {
+            throw new InvalidArgumentException("Unsupported billing cycle [{$billingCycle}].");
+        }
+
+        $durationMonths = $normalizedCycle === 'yearly' ? 12 : 1;
+        $cycleLabel = $normalizedCycle === 'yearly' ? 'Tahunan (12 Bulan)' : 'Bulanan (1 Bulan)';
+
+        if ($normalizedType === 'bundle') {
+            $bundle = SaasBundle::query()->find($itemId);
+
+            if (! $bundle instanceof SaasBundle) {
+                throw new DomainException('Paket langganan tidak ditemukan.');
+            }
+
+            if (! $bundle->is_active) {
+                throw new DomainException("Paket [{$bundle->name}] sedang tidak aktif.");
+            }
+
+            return $this->buildBundlePreview($company, $bundle, $normalizedCycle, $cycleLabel, $durationMonths);
+        }
+
+        $module = SaasModule::query()->find($itemId);
+
+        if (! $module instanceof SaasModule) {
+            throw new DomainException('Modul add-on tidak ditemukan.');
+        }
+
+        return $this->buildModulePreview($company, $module, $normalizedCycle, $cycleLabel, $durationMonths);
+    }
+
+    /**
+     * Return grouped Direct-to-Channel Midtrans Platform payment options filtered by PlatformPaymentConfigService enabled_channels.
+     *
+     * @return list<array{
+     *     group_key: string,
+     *     group_label: string,
+     *     group_description: string,
+     *     channels: list<array{
+     *         value: string,
+     *         label: string,
+     *         description: string,
+     *         snap_code: string
+     *     }>
+     * }>
+     */
+    public function getDirectPaymentChannelGroups(bool $onlyEnabled = true): array
+    {
+        $allGroups = [
+            [
+                'group_key' => 'qris',
+                'group_label' => 'QRIS',
+                'group_description' => 'Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking',
+                'channels' => [
+                    [
+                        'value' => MidtransCoreChannel::Qris->value,
+                        'label' => 'QRIS',
+                        'description' => 'Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking',
+                        'snap_code' => MidtransCoreChannel::Qris->toSnapCode(),
+                    ],
+                ],
+            ],
+            [
+                'group_key' => 'va',
+                'group_label' => 'Virtual Account Bank',
+                'group_description' => 'Transfer otomatis terverifikasi melalui Virtual Account bank pilihan Anda',
+                'channels' => [
+                    [
+                        'value' => MidtransCoreChannel::BcaVa->value,
+                        'label' => 'BCA Virtual Account',
+                        'description' => 'Bayar lewat myBCA, BCA mobile, atau ATM BCA',
+                        'snap_code' => MidtransCoreChannel::BcaVa->toSnapCode(),
+                    ],
+                    [
+                        'value' => MidtransCoreChannel::BniVa->value,
+                        'label' => 'BNI Virtual Account',
+                        'description' => 'Bayar lewat wondr by BNI, BNI Mobile, atau ATM BNI',
+                        'snap_code' => MidtransCoreChannel::BniVa->toSnapCode(),
+                    ],
+                    [
+                        'value' => MidtransCoreChannel::BriVa->value,
+                        'label' => 'BRI Virtual Account',
+                        'description' => 'Bayar lewat BRImo atau ATM BRI',
+                        'snap_code' => MidtransCoreChannel::BriVa->toSnapCode(),
+                    ],
+                    [
+                        'value' => MidtransCoreChannel::MandiriVa->value,
+                        'label' => 'Mandiri Bill / Virtual Account',
+                        'description' => 'Bayar lewat Livin\' by Mandiri atau ATM Mandiri',
+                        'snap_code' => MidtransCoreChannel::MandiriVa->toSnapCode(),
+                    ],
+                    [
+                        'value' => MidtransCoreChannel::PermataVa->value,
+                        'label' => 'Permata Virtual Account',
+                        'description' => 'Bayar lewat PermataMobile X atau jaringan ATM Bersama',
+                        'snap_code' => MidtransCoreChannel::PermataVa->toSnapCode(),
+                    ],
+                ],
+            ],
+            [
+                'group_key' => 'ewallet',
+                'group_label' => 'E-Wallet',
+                'group_description' => 'Konfirmasi cepat langsung dari aplikasi dompet digital Anda',
+                'channels' => [
+                    [
+                        'value' => MidtransCoreChannel::Gopay->value,
+                        'label' => 'GoPay',
+                        'description' => 'Bayar instan melalui aplikasi Gojek / GoPay',
+                        'snap_code' => MidtransCoreChannel::Gopay->toSnapCode(),
+                    ],
+                    [
+                        'value' => MidtransCoreChannel::ShopeePay->value,
+                        'label' => 'ShopeePay',
+                        'description' => 'Bayar instan melalui aplikasi Shopee / ShopeePay',
+                        'snap_code' => MidtransCoreChannel::ShopeePay->toSnapCode(),
+                    ],
+                ],
+            ],
+        ];
+
+        if (! $onlyEnabled) {
+            return $allGroups;
+        }
+
+        $filteredGroups = [];
+
+        foreach ($allGroups as $group) {
+            $enabledInGroup = array_values(array_filter(
+                $group['channels'],
+                fn (array $channel): bool => $this->configService->isChannelEnabled($channel['value']),
+            ));
+
+            if ($enabledInGroup === []) {
+                continue;
+            }
+
+            $group['channels'] = $enabledInGroup;
+            $filteredGroups[] = $group;
+        }
+
+        return $filteredGroups;
+    }
+
+    /**
+     * Create a Direct-to-Channel Platform Midtrans Snap subscription invoice for a bundle or add-on module.
+     */
+    public function createDirectSnapCheckout(
+        Company $company,
+        string $itemType,
+        int $itemId,
+        string $billingCycle,
+        string $paymentChannel,
+    ): SaasSubscription {
+        $diagnostics = $this->configService->getReadinessDiagnostics();
+
+        if (! $diagnostics['is_ready']) {
+            throw new DomainException($diagnostics['issues'][0] ?? 'Gateway pembayaran Midtrans Platform belum siap digunakan.');
+        }
+
+        $normalizedType = strtolower(trim($itemType));
+        $normalizedCycle = strtolower(trim($billingCycle));
+
+        if (! in_array($normalizedCycle, ['monthly', 'yearly'], true)) {
+            throw new InvalidArgumentException("Unsupported billing cycle [{$billingCycle}].");
+        }
+
+        $durationMonths = $normalizedCycle === 'yearly' ? 12 : 1;
+        $resolvedChannel = $this->resolveDirectPaymentChannel($paymentChannel);
+
+        if (! $this->configService->isChannelEnabled($resolvedChannel->value)) {
+            throw new DomainException("Metode pembayaran [{$resolvedChannel->label()}] sedang tidak diaktifkan oleh pengelola platform.");
+        }
+
+        if ($normalizedType === 'bundle') {
+            $bundle = SaasBundle::query()->find($itemId);
+
+            if (! $bundle instanceof SaasBundle) {
+                throw new DomainException('Paket langganan tidak ditemukan.');
+            }
+
+            return $this->checkoutBundle(
+                company: $company,
+                bundle: $bundle,
+                durationMonths: $durationMonths,
+                paymentMode: MidtransPaymentMode::Snap,
+                coreChannel: $resolvedChannel,
+            );
+        }
+
+        if ($normalizedType === 'module') {
+            $module = SaasModule::query()->find($itemId);
+
+            if (! $module instanceof SaasModule) {
+                throw new DomainException('Modul add-on tidak ditemukan.');
+            }
+
+            return $this->checkoutModule(
+                company: $company,
+                module: $module,
+                durationMonths: $durationMonths,
+                paymentMode: MidtransPaymentMode::Snap,
+                coreChannel: $resolvedChannel,
+            );
+        }
+
+        throw new InvalidArgumentException("Unsupported checkout item type [{$itemType}].");
+    }
+
+    /**
+     * Actively synchronize a pending subscription invoice against Midtrans Platform Status API and activate modules on settlement.
+     */
+    public function syncSubscriptionPaymentStatus(SaasSubscription $subscription): SaasSubscription
+    {
+        return $this->webhookService->syncSubscriptionStatusFromMidtrans($subscription);
+    }
+
+    /**
+     * Cancel a pending subscription invoice via Midtrans Platform Cancel API safely and mark it cancelled locally.
+     */
+    public function cancelPendingSubscriptionPayment(SaasSubscription $subscription, ?string $reason = null): SaasSubscription
+    {
+        return DB::transaction(function () use ($subscription, $reason): SaasSubscription {
+            /** @var SaasSubscription|null $locked */
+            $locked = SaasSubscription::query()
+                ->withoutGlobalScope('company')
+                ->whereKey($subscription->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if (! $locked instanceof SaasSubscription) {
+                throw new DomainException('Tagihan langganan tidak ditemukan.');
+            }
+
+            if ($locked->status !== SubscriptionStatus::Pending) {
+                throw new DomainException('Hanya tagihan langganan berstatus menunggu pembayaran yang dapat dibatalkan.');
+            }
+
+            $httpStatus = null;
+            $cancelResponse = null;
+
+            /** Call Midtrans Platform Cancel API using Platform server key (best-effort so local cancellation always succeeds). */
+            try {
+                $credentials = $this->paymentGatewayResolver->resolveForPlatformSubscription();
+                $coreBaseUrl = $this->paymentGatewayResolver->resolveCoreBaseUrl($credentials->isProduction);
+
+                $response = Http::withBasicAuth($credentials->serverKey, '')
+                    ->acceptJson()
+                    ->asJson()
+                    ->timeout(10)
+                    ->post("{$coreBaseUrl}/{$locked->order_number}/cancel");
+
+                $httpStatus = $response->status();
+                $decoded = $response->json();
+                $cancelResponse = is_array($decoded) ? $decoded : ['raw_body' => $response->body()];
+            } catch (Throwable $exception) {
+                $cancelResponse = ['error' => $exception->getMessage()];
+            }
+
+            $locked->update([
+                'status' => SubscriptionStatus::Cancelled,
+                'cancelled_at' => now(),
+            ]);
+
+            SaasPaymentLog::query()->create([
+                'saas_subscription_id' => $locked->getKey(),
+                'trx_order_id' => null,
+                'gateway_owner' => GatewayOwner::Platform,
+                'event' => 'midtrans_subscription_cancelled',
+                'http_status' => $httpStatus,
+                'payload' => [
+                    'order_number' => $locked->order_number,
+                    'payment_channel' => $locked->payment_channel,
+                    'reason' => $reason !== null && trim($reason) !== '' ? trim($reason) : 'Dibatalkan oleh pemilik usaha untuk mengganti metode pembayaran',
+                    'response' => $cancelResponse,
+                ],
+            ]);
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Format a decimal string into Indonesian Rupiah currency strictly via bcmath and string manipulation without floats.
+     */
+    public function formatRupiah(string $amount): string
+    {
+        $normalized = bcadd($amount, '0', self::MONEY_SCALE);
+        $isNegative = str_starts_with($normalized, '-');
+        $unsigned = $isNegative ? substr($normalized, 1) : $normalized;
+        [$integerPart] = explode('.', $unsigned);
+        $cleanInt = ltrim($integerPart, '0');
+
+        if ($cleanInt === '') {
+            $cleanInt = '0';
+        }
+
+        $grouped = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $cleanInt) ?? $cleanInt;
+
+        return ($isNegative ? '-Rp ' : 'Rp ').$grouped;
+    }
 
     /**
      * Create a pending SaaS bundle subscription and initialize Midtrans Snap or Core API payment details.
@@ -60,12 +417,13 @@ class SaasSubscriptionCheckoutService
 
         $baseModuleIds = $this->normalizeModuleIds($bundle->module_ids ?? []);
 
-        if ($baseModuleIds === []) {
+        if ($baseModuleIds === [] && $bundle->slug !== 'starter') {
             throw new DomainException("Bundle [{$bundle->name}] does not contain any modules.");
         }
 
-        $resolvedModules = $this->resolveModulesWithDependencies($baseModuleIds);
-        $resolvedModuleIds = $resolvedModules->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all();
+        $resolvedModuleIds = $baseModuleIds !== []
+            ? $this->resolveModulesWithDependencies($baseModuleIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all()
+            : [];
 
         /** Use discounted annual price for 12-month bundle checkout when configured, else monthly x months. */
         $annualPrice = bcadd((string) $bundle->annual_price, '0', self::MONEY_SCALE);
@@ -193,6 +551,7 @@ class SaasSubscriptionCheckoutService
                     'module_ids' => $moduleIds,
                     'amount' => $totalAmount,
                     'duration_months' => $durationMonths,
+                    'billing_cycle' => $durationMonths === 12 ? 'yearly' : 'monthly',
                     'status' => SubscriptionStatus::Pending,
                     'payment_mode' => $paymentMode,
                     'payment_channel' => $paymentChannel,
@@ -249,7 +608,13 @@ class SaasSubscriptionCheckoutService
             throw new InvalidArgumentException('A Midtrans Core API channel is required when using core_api mode.');
         }
 
-        if ($coreChannel instanceof MidtransCoreChannel) {
+        if ($paymentMode === MidtransPaymentMode::Snap && $coreChannel instanceof MidtransCoreChannel) {
+            if (! $this->configService->isChannelEnabled($coreChannel->value)) {
+                throw new DomainException("Metode pembayaran [{$coreChannel->label()}] sedang tidak diaktifkan oleh pengelola platform.");
+            }
+        }
+
+        if ($paymentMode === MidtransPaymentMode::CoreApi && $coreChannel instanceof MidtransCoreChannel) {
             $enabledChannels = $activeConfig['enabled_core_channels'] ?? [];
 
             if (! in_array($coreChannel->value, $enabledChannels, true)) {
@@ -273,7 +638,12 @@ class SaasSubscriptionCheckoutService
         string $itemTitle,
         ?MidtransCoreChannel $snapChannel = null,
     ): SaasSubscription {
-        $snapBaseUrl = $this->paymentGatewayResolver->resolveSnapBaseUrl($credentials->isProduction);
+        $platformConfig = $this->configService->getConfig();
+        $snapBaseUrl = $platformConfig->snapBaseUrl;
+        $expiryMinutes = $platformConfig->paymentExpiryMinutes;
+        $now = now();
+        $expiresAt = $now->copy()->addMinutes($expiryMinutes);
+
         $payload = $this->buildCommonTransactionPayload(
             orderNumber: $subscription->order_number,
             company: $company,
@@ -282,6 +652,12 @@ class SaasSubscriptionCheckoutService
             totalAmount: $totalAmount,
             itemTitle: $itemTitle,
         );
+
+        $payload['expiry'] = [
+            'start_time' => $now->format('Y-m-d H:i:s O'),
+            'unit' => 'minutes',
+            'duration' => $expiryMinutes,
+        ];
 
         if ($snapChannel instanceof MidtransCoreChannel) {
             $payload['enabled_payments'] = [$snapChannel->toSnapCode()];
@@ -325,6 +701,7 @@ class SaasSubscriptionCheckoutService
         $subscription->update([
             'midtrans_snap_token' => $snapToken,
             'payment_url' => $redirectUrl,
+            'payment_expires_at' => $expiresAt,
         ]);
 
         return $subscription->refresh();
@@ -385,7 +762,7 @@ class SaasSubscriptionCheckoutService
 
         $expiresAt = $this->parseExpiryTimestamp($responseJson['expiry_time'] ?? null);
 
-        if ($coreChannel === MidtransCoreChannel::Qris || $coreChannel === MidtransCoreChannel::Gopay) {
+        if (in_array($coreChannel, [MidtransCoreChannel::Qris, MidtransCoreChannel::Gopay, MidtransCoreChannel::ShopeePay], true)) {
             $qrisUrl = $this->extractActionUrl($responseJson, 'generate-qr-code')
                 ?? $this->extractActionUrl($responseJson, 'deeplink-redirect');
             $qrisString = trim((string) ($responseJson['qr_string'] ?? ''));
@@ -627,5 +1004,304 @@ class SaasSubscriptionCheckoutService
         } while ($exists);
 
         return $candidate;
+    }
+
+    /**
+     * Build a pure bcmath checkout preview array for a SaaS bundle.
+     *
+     * @return array{
+     *     item_type: string,
+     *     item_id: int,
+     *     item_name: string,
+     *     item_description: string,
+     *     included_module_names: list<string>,
+     *     billing_cycle: string,
+     *     billing_cycle_label: string,
+     *     duration_months: int,
+     *     subtotal_raw: string,
+     *     discount_raw: string,
+     *     total_raw: string,
+     *     subtotal_formatted: string,
+     *     discount_formatted: string,
+     *     has_discount: bool,
+     *     total_formatted: string,
+     *     savings_percent: int,
+     *     savings_badge: string|null,
+     *     effective_from_formatted: string,
+     *     effective_until_formatted: string,
+     *     effective_period_text: string
+     * }
+     */
+    private function buildBundlePreview(
+        Company $company,
+        SaasBundle $bundle,
+        string $billingCycle,
+        string $cycleLabel,
+        int $durationMonths,
+    ): array {
+        $baseModuleIds = $this->normalizeModuleIds($bundle->module_ids ?? []);
+        $resolvedModules = $baseModuleIds !== []
+            ? $this->resolveModulesWithDependencies($baseModuleIds)
+            : collect();
+
+        $includedNames = $resolvedModules->isNotEmpty()
+            ? array_values(array_unique([
+                'Fitur Inti Starter (Penjualan, Pembelian, Kontak & Staf)',
+                ...$resolvedModules->pluck('name')->map(static fn (mixed $name): string => (string) $name)->all(),
+            ]))
+            : self::STARTER_CORE_FEATURES;
+
+        $monthlyPrice = bcadd((string) $bundle->monthly_price, '0', self::MONEY_SCALE);
+        $configuredAnnualPrice = bcadd((string) $bundle->annual_price, '0', self::MONEY_SCALE);
+
+        if ($billingCycle === 'yearly') {
+            $subtotalRaw = bcmul($monthlyPrice, '12', self::MONEY_SCALE);
+            $totalRaw = bccomp($configuredAnnualPrice, '0.0000', self::MONEY_SCALE) > 0
+                ? $configuredAnnualPrice
+                : $subtotalRaw;
+            $discountRaw = bccomp($subtotalRaw, $totalRaw, self::MONEY_SCALE) > 0
+                ? bcsub($subtotalRaw, $totalRaw, self::MONEY_SCALE)
+                : '0.0000';
+            $savingsPercent = $this->calculateSavingsPercent($subtotalRaw, $discountRaw);
+        } else {
+            $subtotalRaw = $monthlyPrice;
+            $totalRaw = $monthlyPrice;
+            $discountRaw = '0.0000';
+            $savingsPercent = 0;
+        }
+
+        $targetModuleIds = $resolvedModules->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all();
+        [$effectiveFrom, $effectiveUntil, $periodText] = $this->calculatePreviewValidityPeriod($company, $targetModuleIds, $durationMonths);
+        $hasDiscount = bccomp($discountRaw, '0.0000', self::MONEY_SCALE) > 0;
+        $discountFormatted = $this->formatRupiah($discountRaw);
+
+        return [
+            'item_type' => 'bundle',
+            'item_id' => (int) $bundle->getKey(),
+            'item_name' => "Paket {$bundle->name}",
+            'item_description' => $this->resolveBundleDescription($bundle->slug),
+            'included_module_names' => $includedNames,
+            'billing_cycle' => $billingCycle,
+            'billing_cycle_label' => $cycleLabel,
+            'duration_months' => $durationMonths,
+            'subtotal_raw' => $subtotalRaw,
+            'discount_raw' => $discountRaw,
+            'total_raw' => $totalRaw,
+            'subtotal_formatted' => $this->formatRupiah($subtotalRaw),
+            'discount_formatted' => $discountFormatted,
+            'has_discount' => $hasDiscount,
+            'total_formatted' => $this->formatRupiah($totalRaw),
+            'savings_percent' => $savingsPercent,
+            'savings_badge' => $hasDiscount && $savingsPercent > 0
+                ? "Hemat {$savingsPercent}% ({$discountFormatted})"
+                : null,
+            'effective_from_formatted' => $effectiveFrom,
+            'effective_until_formatted' => $effectiveUntil,
+            'effective_period_text' => $periodText,
+        ];
+    }
+
+    /**
+     * Build a pure bcmath checkout preview array for an individual add-on SaaS module.
+     *
+     * @return array{
+     *     item_type: string,
+     *     item_id: int,
+     *     item_name: string,
+     *     item_description: string,
+     *     included_module_names: list<string>,
+     *     billing_cycle: string,
+     *     billing_cycle_label: string,
+     *     duration_months: int,
+     *     subtotal_raw: string,
+     *     discount_raw: string,
+     *     total_raw: string,
+     *     subtotal_formatted: string,
+     *     discount_formatted: string,
+     *     has_discount: bool,
+     *     total_formatted: string,
+     *     savings_percent: int,
+     *     savings_badge: string|null,
+     *     effective_from_formatted: string,
+     *     effective_until_formatted: string,
+     *     effective_period_text: string
+     * }
+     */
+    private function buildModulePreview(
+        Company $company,
+        SaasModule $module,
+        string $billingCycle,
+        string $cycleLabel,
+        int $durationMonths,
+    ): array {
+        $resolvedModules = $this->resolveModulesWithDependencies([(int) $module->getKey()]);
+
+        $billableModules = $resolvedModules->filter(function (SaasModule $candidate) use ($company, $module): bool {
+            if ((int) $candidate->getKey() === (int) $module->getKey()) {
+                return true;
+            }
+
+            return ! $company->hasActiveModule($candidate->slug);
+        })->values();
+
+        $monthlyTotal = '0.0000';
+        foreach ($billableModules as $billableModule) {
+            $monthlyTotal = bcadd(
+                $monthlyTotal,
+                bcadd((string) $billableModule->monthly_price, '0', self::MONEY_SCALE),
+                self::MONEY_SCALE,
+            );
+        }
+
+        $subtotalRaw = bcmul($monthlyTotal, (string) $durationMonths, self::MONEY_SCALE);
+        $discountRaw = '0.0000';
+        $totalRaw = $subtotalRaw;
+
+        $includedNames = $billableModules
+            ->pluck('name')
+            ->map(static fn (mixed $name): string => (string) $name)
+            ->values()
+            ->all();
+
+        $targetModuleIds = $billableModules
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+
+        [$effectiveFrom, $effectiveUntil, $periodText] = $this->calculatePreviewValidityPeriod($company, $targetModuleIds, $durationMonths);
+
+        return [
+            'item_type' => 'module',
+            'item_id' => (int) $module->getKey(),
+            'item_name' => $module->name,
+            'item_description' => $this->resolveModuleDescription($module->slug),
+            'included_module_names' => $includedNames,
+            'billing_cycle' => $billingCycle,
+            'billing_cycle_label' => $cycleLabel,
+            'duration_months' => $durationMonths,
+            'subtotal_raw' => $subtotalRaw,
+            'discount_raw' => $discountRaw,
+            'total_raw' => $totalRaw,
+            'subtotal_formatted' => $this->formatRupiah($subtotalRaw),
+            'discount_formatted' => $this->formatRupiah($discountRaw),
+            'has_discount' => false,
+            'total_formatted' => $this->formatRupiah($totalRaw),
+            'savings_percent' => 0,
+            'savings_badge' => null,
+            'effective_from_formatted' => $effectiveFrom,
+            'effective_until_formatted' => $effectiveUntil,
+            'effective_period_text' => $periodText,
+        ];
+    }
+
+    /**
+     * Estimate effective start and end dates for a previewed renewal or new subscription in the tenant's timezone.
+     *
+     * @param  array<int, int>  $targetModuleIds
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function calculatePreviewValidityPeriod(Company $company, array $targetModuleIds, int $durationMonths): array
+    {
+        $timezone = $this->paymentGatewayResolver->resolveTenantTimezone($company);
+        $now = now()->timezone($timezone);
+        $effectiveStart = $now->copy();
+
+        if ($targetModuleIds !== []) {
+            $paidEntitlements = CompanyModule::query()
+                ->withoutGlobalScope('company')
+                ->where('company_id', $company->getKey())
+                ->whereIn('module_id', $targetModuleIds)
+                ->where('is_active', true)
+                ->where('is_trial', false)
+                ->where('status', CompanyModuleStatus::Active->value)
+                ->whereNotNull('expires_at')
+                ->where('expires_at', '>', $now)
+                ->get();
+
+            /** Start extension from the earliest active paid expiry when renewing all covered modules. */
+            if ($paidEntitlements->count() === count($targetModuleIds)) {
+                /** @var Carbon|null $earliestPaidExpiry */
+                $earliestPaidExpiry = $paidEntitlements->pluck('expires_at')->sort()->first();
+
+                if ($earliestPaidExpiry instanceof Carbon && $earliestPaidExpiry->isFuture()) {
+                    $effectiveStart = $earliestPaidExpiry->copy()->timezone($timezone);
+                }
+            }
+        }
+
+        $effectiveEnd = $effectiveStart->copy()->addMonthsNoOverflow($durationMonths);
+        $fromFormatted = $effectiveStart->copy()->locale('id')->translatedFormat('d M Y');
+        $untilFormatted = $effectiveEnd->copy()->locale('id')->translatedFormat('d M Y');
+
+        return [
+            $fromFormatted,
+            $untilFormatted,
+            "Mulai {$fromFormatted} s/d {$untilFormatted}",
+        ];
+    }
+
+    /**
+     * Compute rounded integer savings percentage purely with bcmath without floating-point arithmetic.
+     */
+    private function calculateSavingsPercent(string $normalPrice, string $discountAmount): int
+    {
+        if (bccomp($normalPrice, '0.0000', self::MONEY_SCALE) <= 0 || bccomp($discountAmount, '0.0000', self::MONEY_SCALE) <= 0) {
+            return 0;
+        }
+
+        $percentage = bcdiv(bcmul($discountAmount, '100', self::MONEY_SCALE), $normalPrice, self::MONEY_SCALE);
+
+        return (int) bcadd($percentage, '0.5', 0);
+    }
+
+    /**
+     * Resolve a Direct-to-Channel payment slug (including Midtrans aliases like echannel) to MidtransCoreChannel.
+     */
+    private function resolveDirectPaymentChannel(string $paymentChannel): MidtransCoreChannel
+    {
+        $normalized = strtolower(trim($paymentChannel));
+
+        if ($normalized === 'echannel') {
+            return MidtransCoreChannel::MandiriVa;
+        }
+
+        if ($normalized === 'other_qris') {
+            return MidtransCoreChannel::Qris;
+        }
+
+        $channel = MidtransCoreChannel::tryFrom($normalized);
+
+        if (! $channel instanceof MidtransCoreChannel) {
+            throw new InvalidArgumentException("Metode pembayaran [{$paymentChannel}] tidak didukung.");
+        }
+
+        return $channel;
+    }
+
+    /**
+     * Return a concise Indonesian summary description for a SaaS bundle slug.
+     */
+    private function resolveBundleDescription(string $slug): string
+    {
+        return match ($slug) {
+            'starter' => 'Fondasi operasional penjualan, pembelian, kontak, dan manajemen staf untuk bisnis yang baru mulai.',
+            'pro' => 'Lengkap dengan pembukuan akuntansi double-entry otomatis dan pengelolaan stok gudang real-time.',
+            'elite' => 'Solusi all-in-one mencakup Akuntansi, Inventori Gudang, dan Kasir POS terintegrasi penuh.',
+            default => 'Paket langganan terpadu untuk mendukung operasional bisnis Anda.',
+        };
+    }
+
+    /**
+     * Return a concise Indonesian benefit description for a SaaS add-on module slug.
+     */
+    private function resolveModuleDescription(string $slug): string
+    {
+        return match ($slug) {
+            'accounting' => 'Jurnal otomatis double-entry, Kas & Bank, Laba Rugi, Neraca, dan laporan Arus Kas.',
+            'inventory' => 'Kontrol stok multi-gudang real-time, kartu pergerakan stok, dan penyesuaian stok.',
+            'pos' => 'Layar Kasir POS cepat, manajemen shift kasir, cetak struk, dan pembayaran QRIS/Midtrans.',
+            default => 'Modul tambahan untuk memperluas kemampuan operasional ruang kerja perusahaan Anda.',
+        };
     }
 }

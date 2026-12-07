@@ -21,6 +21,7 @@ use Modules\Platform\Enums\SubscriptionStatus;
  * @property array<int, int>|null $module_ids
  * @property string $amount
  * @property int $duration_months
+ * @property string|null $billing_cycle
  * @property SubscriptionStatus $status
  * @property MidtransPaymentMode $payment_mode
  * @property string|null $payment_channel
@@ -32,6 +33,7 @@ use Modules\Platform\Enums\SubscriptionStatus;
  * @property string|null $va_number
  * @property Carbon|null $payment_expires_at
  * @property Carbon|null $paid_at
+ * @property Carbon|null $cancelled_at
  */
 class SaasSubscription extends Model
 {
@@ -58,6 +60,7 @@ class SaasSubscription extends Model
         'module_ids',
         'amount',
         'duration_months',
+        'billing_cycle',
         'status',
         'payment_mode',
         'payment_channel',
@@ -69,6 +72,7 @@ class SaasSubscription extends Model
         'va_number',
         'payment_expires_at',
         'paid_at',
+        'cancelled_at',
     ];
 
     /**
@@ -86,6 +90,7 @@ class SaasSubscription extends Model
             'payment_mode' => MidtransPaymentMode::class,
             'payment_expires_at' => 'datetime',
             'paid_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 

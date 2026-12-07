@@ -13,4 +13,5 @@ enum SubscriptionStatus: string
     case Paid = 'paid';
     case Failed = 'failed';
     case Expired = 'expired';
+    case Cancelled = 'cancelled';
 }

@@ -81,7 +81,7 @@ class SaasMidtransWebhookService
     {
         $current = $subscription->fresh() ?? $subscription;
 
-        if ($current->status === SubscriptionStatus::Paid) {
+        if (in_array($current->status, [SubscriptionStatus::Paid, SubscriptionStatus::Cancelled], true)) {
             return $current;
         }
 
@@ -188,10 +188,16 @@ class SaasMidtransWebhookService
                 return $subscription->refresh();
             }
 
-            if (in_array($targetStatus, [SubscriptionStatus::Expired, SubscriptionStatus::Failed], true)) {
-                $subscription->update([
+            if (in_array($targetStatus, [SubscriptionStatus::Expired, SubscriptionStatus::Failed, SubscriptionStatus::Cancelled], true)) {
+                $updates = [
                     'status' => $targetStatus,
-                ]);
+                ];
+
+                if ($targetStatus === SubscriptionStatus::Cancelled && $subscription->cancelled_at === null) {
+                    $updates['cancelled_at'] = now();
+                }
+
+                $subscription->update($updates);
             }
 
             return $subscription->refresh();
@@ -218,6 +224,13 @@ class SaasMidtransWebhookService
                 preserveLongerDependencyExpiry: true,
             );
         }
+
+        /** Clear company trial end timestamp once paid modules replace active trial entitlements. */
+        if ($company->trial_ends_at !== null && $company->hasActivePaidModule() && ! $company->isOnActiveTrial()) {
+            $company->update([
+                'trial_ends_at' => null,
+            ]);
+        }
     }
 
     /**
@@ -228,6 +241,7 @@ class SaasMidtransWebhookService
     private function resolveSubscriptionModuleIds(SaasSubscription $subscription): array
     {
         $ids = is_array($subscription->module_ids) ? $subscription->module_ids : [];
+        $bundle = null;
 
         if ($ids === [] && $subscription->bundle_id !== null) {
             $bundle = SaasBundle::query()->find($subscription->bundle_id);
@@ -240,6 +254,10 @@ class SaasMidtransWebhookService
         )));
 
         if ($normalized === []) {
+            if ($bundle instanceof SaasBundle && $bundle->slug === 'starter') {
+                return [];
+            }
+
             throw new DomainException("Subscription [{$subscription->order_number}] has no target modules.");
         }
 
@@ -296,7 +314,11 @@ class SaasMidtransWebhookService
             return SubscriptionStatus::Expired;
         }
 
-        if (in_array($transactionStatus, ['cancel', 'deny', 'failure'], true)) {
+        if ($transactionStatus === 'cancel') {
+            return SubscriptionStatus::Cancelled;
+        }
+
+        if (in_array($transactionStatus, ['deny', 'failure'], true)) {
             return SubscriptionStatus::Failed;
         }
 

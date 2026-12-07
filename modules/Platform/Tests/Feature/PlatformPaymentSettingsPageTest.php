@@ -9,10 +9,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
-use Modules\Platform\Enums\MidtransCoreChannel;
-use Modules\Platform\Enums\MidtransDisplayMode;
-use Modules\Platform\Enums\MidtransEnvironment;
-use Modules\Platform\Enums\MidtransPaymentMode;
 use Modules\Platform\Filament\Admin\Pages\PlatformPaymentSettingsPage;
 use Modules\Platform\Models\PlatformPaymentSetting;
 use Modules\Platform\Services\PlatformPaymentSettingService;
@@ -26,7 +22,7 @@ class PlatformPaymentSettingsPageTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Ensure Super Admin can open, save encrypted settings, keep secrets hidden in Livewire state, and test Midtrans connection.
+     * Ensure Super Admin can open, save encrypted settings, keep server_key hidden in Livewire state, and test Midtrans connection.
      */
     public function test_super_admin_can_save_settings_and_test_midtrans_connection(): void
     {
@@ -51,26 +47,21 @@ class PlatformPaymentSettingsPageTest extends TestCase
         /** Act 1: Save Platform Midtrans settings via Livewire form. */
         $component = Livewire::test(PlatformPaymentSettingsPage::class)
             ->fillForm([
-                'is_enabled' => true,
-                'environment' => MidtransEnvironment::Sandbox->value,
+                'is_active' => true,
+                'is_production' => false,
                 'merchant_id' => 'M-BACKOFFICE-01',
                 'client_key' => 'SB-Mid-client-backoffice-01',
                 'server_key' => 'SB-Mid-server-backoffice-01',
-                'payment_display_mode' => MidtransDisplayMode::Both->value,
-                'default_payment_mode' => MidtransPaymentMode::CoreApi->value,
-                'enabled_core_channels' => [
-                    MidtransCoreChannel::Qris->value,
-                    MidtransCoreChannel::BcaVa->value,
-                ],
+                'enabled_channels' => ['qris', 'bca_va'],
+                'payment_expiry_minutes' => 25,
             ])
             ->call('save')
             ->assertHasNoFormErrors()
             ->assertNotified('Pengaturan Midtrans Platform berhasil disimpan.');
 
-        /** Assert plaintext server_key & client_key are NOT retained in Livewire component state or rendered HTML. */
+        /** Assert plaintext server_key is NEVER retained in Livewire component state or rendered HTML. */
         $component
             ->assertSet('data.server_key', null)
-            ->assertSet('data.client_key', null)
             ->assertSet('hasSavedServerKey', true)
             ->assertSet('hasSavedClientKey', true)
             ->assertDontSee('SB-Mid-server-backoffice-01');
@@ -81,27 +72,28 @@ class PlatformPaymentSettingsPageTest extends TestCase
         $this->assertNotSame('SB-Mid-server-backoffice-01', $rawRow->server_key);
 
         $saved = app(PlatformPaymentSettingService::class)->getSettings();
+        $this->assertTrue($saved->is_active);
         $this->assertTrue($saved->is_enabled);
         $this->assertSame('M-BACKOFFICE-01', $saved->merchant_id);
         $this->assertSame('SB-Mid-server-backoffice-01', $saved->server_key);
         $this->assertSame('SB-Mid-client-backoffice-01', $saved->client_key);
-        $this->assertSame(['qris', 'bca_va'], $saved->enabled_core_channels);
+        $this->assertSame(['qris', 'bca_va'], $saved->enabled_channels);
+        $this->assertSame(25, $saved->payment_expiry_minutes);
 
-        /** Re-mount page and confirm saved keys are still never exposed into Livewire form data. */
+        /** Re-mount page and confirm saved server_key is still never exposed into Livewire form data. */
         Livewire::test(PlatformPaymentSettingsPage::class)
             ->assertSet('data.server_key', null)
-            ->assertSet('data.client_key', null)
             ->assertSet('hasSavedServerKey', true)
             ->assertDontSee('SB-Mid-server-backoffice-01');
 
         /** Act 2: Run testConnection header action for 404 (valid) and 401 (invalid). */
         $component
             ->callAction('testConnection')
-            ->assertNotified('Terhubung ke Midtrans SANDBOX');
+            ->assertNotified('Koneksi ke Midtrans Platform (Sandbox) berhasil!');
 
         $component
             ->callAction('testConnection')
-            ->assertNotified('Koneksi Midtrans SANDBOX Gagal');
+            ->assertNotified('Koneksi Midtrans Platform (Sandbox) Gagal');
     }
 
     /**

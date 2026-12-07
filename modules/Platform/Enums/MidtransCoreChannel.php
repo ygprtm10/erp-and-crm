@@ -13,6 +13,7 @@ enum MidtransCoreChannel: string
 {
     case Qris = 'qris';
     case Gopay = 'gopay';
+    case ShopeePay = 'shopeepay';
     case MandiriVa = 'mandiri_va';
     case BcaVa = 'bca_va';
     case BniVa = 'bni_va';
@@ -40,8 +41,9 @@ enum MidtransCoreChannel: string
     {
         return match ($this) {
             self::Qris => 'QRIS',
-            self::Gopay => 'GoPay / QRIS',
-            self::MandiriVa => 'Mandiri Virtual Account',
+            self::Gopay => 'GoPay',
+            self::ShopeePay => 'ShopeePay',
+            self::MandiriVa => 'Mandiri Bill / Virtual Account',
             self::BcaVa => 'BCA Virtual Account',
             self::BniVa => 'BNI Virtual Account',
             self::BriVa => 'BRI Virtual Account',
@@ -58,6 +60,7 @@ enum MidtransCoreChannel: string
         return match ($this) {
             self::Qris => 'other_qris',
             self::Gopay => 'gopay',
+            self::ShopeePay => 'shopeepay',
             self::MandiriVa => 'echannel',
             self::BcaVa => 'bca_va',
             self::BniVa => 'bni_va',
@@ -95,6 +98,9 @@ enum MidtransCoreChannel: string
             self::Gopay => [
                 'payment_type' => 'gopay',
             ],
+            self::ShopeePay => [
+                'payment_type' => 'shopeepay',
+            ],
             self::MandiriVa => [
                 'payment_type' => 'echannel',
                 'echannel' => $this->toEchannelPayload($orderNumber),
@@ -111,16 +117,16 @@ enum MidtransCoreChannel: string
      */
     public function isVirtualAccount(): bool
     {
-        return ! in_array($this, [self::Qris, self::Gopay], true);
+        return ! in_array($this, [self::Qris, self::Gopay, self::ShopeePay], true);
     }
 
     /**
-     * Return the Midtrans Core API bank code for Virtual Account charges, or null for QRIS/GoPay.
+     * Return the Midtrans Core API bank code for Virtual Account charges, or null for QRIS/e-wallets.
      */
     public function vaBankCode(): ?string
     {
         return match ($this) {
-            self::Qris, self::Gopay => null,
+            self::Qris, self::Gopay, self::ShopeePay => null,
             self::MandiriVa => 'mandiri',
             self::BcaVa => 'bca',
             self::BniVa => 'bni',

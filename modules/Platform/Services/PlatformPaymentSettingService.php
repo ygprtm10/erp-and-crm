@@ -21,17 +21,27 @@ use Throwable;
 class PlatformPaymentSettingService
 {
     /**
-     * Retrieve the singleton Platform payment settings record, using cache when persisted or sensible defaults otherwise.
+     * Retrieve the singleton Platform payment settings record using array-only caching (safe under Laravel 13 serializable_classes=false).
      */
     public function getSettings(): PlatformPaymentSetting
     {
-        $cached = Cache::rememberForever(
-            PlatformPaymentSetting::CACHE_KEY,
-            static fn (): ?PlatformPaymentSetting => PlatformPaymentSetting::query()->orderBy('id')->first(),
-        );
+        $cached = Cache::get(PlatformPaymentSetting::CACHE_KEY);
 
-        if ($cached instanceof PlatformPaymentSetting) {
-            return $cached;
+        if (! is_array($cached) || ! array_key_exists('exists', $cached)) {
+            $record = PlatformPaymentSetting::query()->orderBy('id')->first();
+
+            $cached = $record instanceof PlatformPaymentSetting
+                ? ['exists' => true, 'attributes' => $record->getAttributes()]
+                : ['exists' => false, 'attributes' => null];
+
+            Cache::forever(PlatformPaymentSetting::CACHE_KEY, $cached);
+        }
+
+        if ($cached['exists'] === true && is_array($cached['attributes'] ?? null)) {
+            /** @var PlatformPaymentSetting $hydrated */
+            $hydrated = (new PlatformPaymentSetting)->newFromBuilder($cached['attributes']);
+
+            return $hydrated;
         }
 
         return $this->makeDefaultSettings();
@@ -62,6 +72,7 @@ class PlatformPaymentSettingService
         });
 
         Cache::forget(PlatformPaymentSetting::CACHE_KEY);
+        Cache::forget(PlatformPaymentSetting::LEGACY_CACHE_KEY);
 
         return $updated;
     }
@@ -71,6 +82,7 @@ class PlatformPaymentSettingService
      *
      * @return array{
      *     is_enabled: bool,
+     *     is_active: bool,
      *     environment: string,
      *     is_production: bool,
      *     merchant_id: string|null,
@@ -81,7 +93,9 @@ class PlatformPaymentSettingService
      *     snap_js_url: string,
      *     payment_display_mode: string,
      *     default_payment_mode: string,
-     *     enabled_core_channels: list<string>
+     *     enabled_core_channels: list<string>,
+     *     enabled_channels: list<string>,
+     *     payment_expiry_minutes: int
      * }
      */
     public function resolveActiveConfig(): array
@@ -91,8 +105,9 @@ class PlatformPaymentSettingService
         if ($settings->exists) {
             $environment = $settings->environment instanceof MidtransEnvironment
                 ? $settings->environment
-                : MidtransEnvironment::Sandbox;
-            $isProduction = $environment->isProduction();
+                : ($settings->is_production ? MidtransEnvironment::Production : MidtransEnvironment::Sandbox);
+            $isProduction = (bool) ($settings->is_production || $environment->isProduction());
+            $isActive = (bool) ($settings->is_active || $settings->is_enabled);
             $displayMode = $settings->payment_display_mode instanceof MidtransDisplayMode
                 ? $settings->payment_display_mode
                 : MidtransDisplayMode::Both;
@@ -101,8 +116,9 @@ class PlatformPaymentSettingService
                 : MidtransPaymentMode::Snap;
 
             return [
-                'is_enabled' => (bool) $settings->is_enabled,
-                'environment' => $environment->value,
+                'is_enabled' => $isActive,
+                'is_active' => $isActive,
+                'environment' => $isProduction ? MidtransEnvironment::Production->value : MidtransEnvironment::Sandbox->value,
                 'is_production' => $isProduction,
                 'merchant_id' => $this->nullableTrimmed($settings->merchant_id),
                 'client_key' => $this->nullableTrimmed($settings->client_key),
@@ -113,6 +129,8 @@ class PlatformPaymentSettingService
                 'payment_display_mode' => $displayMode->value,
                 'default_payment_mode' => $defaultMode->value,
                 'enabled_core_channels' => $settings->resolvedEnabledCoreChannels(),
+                'enabled_channels' => $settings->resolvedEnabledChannels(),
+                'payment_expiry_minutes' => $settings->resolvedPaymentExpiryMinutes(),
             ];
         }
 
@@ -122,9 +140,11 @@ class PlatformPaymentSettingService
         $serverKey = $this->nullableTrimmed(config('services.midtrans.server_key'));
         $clientKey = $this->nullableTrimmed(config('services.midtrans.client_key'));
         $merchantId = $this->nullableTrimmed(config('services.midtrans.merchant_id'));
+        $isActive = $serverKey !== null;
 
         return [
-            'is_enabled' => $serverKey !== null,
+            'is_enabled' => $isActive,
+            'is_active' => $isActive,
             'environment' => $environment->value,
             'is_production' => $isProduction,
             'merchant_id' => $merchantId,
@@ -136,6 +156,8 @@ class PlatformPaymentSettingService
             'payment_display_mode' => MidtransDisplayMode::Both->value,
             'default_payment_mode' => MidtransPaymentMode::Snap->value,
             'enabled_core_channels' => MidtransCoreChannel::values(),
+            'enabled_channels' => PlatformPaymentSetting::DEFAULT_ENABLED_CHANNELS,
+            'payment_expiry_minutes' => PlatformPaymentSetting::DEFAULT_EXPIRY_MINUTES,
         ];
     }
 
@@ -250,10 +272,14 @@ class PlatformPaymentSettingService
     {
         return new PlatformPaymentSetting([
             'is_enabled' => false,
+            'is_active' => false,
             'environment' => MidtransEnvironment::Sandbox,
+            'is_production' => false,
             'payment_display_mode' => MidtransDisplayMode::Both,
             'default_payment_mode' => MidtransPaymentMode::Snap,
             'enabled_core_channels' => MidtransCoreChannel::values(),
+            'enabled_channels' => PlatformPaymentSetting::DEFAULT_ENABLED_CHANNELS,
+            'payment_expiry_minutes' => PlatformPaymentSetting::DEFAULT_EXPIRY_MINUTES,
         ]);
     }
 
@@ -267,14 +293,26 @@ class PlatformPaymentSettingService
     {
         $payload = [];
 
-        if (array_key_exists('is_enabled', $data)) {
-            $payload['is_enabled'] = (bool) $data['is_enabled'];
+        if (array_key_exists('is_active', $data)) {
+            $activeFlag = (bool) $data['is_active'];
+            $payload['is_active'] = $activeFlag;
+            $payload['is_enabled'] = $activeFlag;
+        } elseif (array_key_exists('is_enabled', $data)) {
+            $activeFlag = (bool) $data['is_enabled'];
+            $payload['is_enabled'] = $activeFlag;
+            $payload['is_active'] = $activeFlag;
         }
 
-        if (array_key_exists('environment', $data)) {
-            $payload['environment'] = $data['environment'] instanceof MidtransEnvironment
+        if (array_key_exists('is_production', $data)) {
+            $isProduction = (bool) $data['is_production'];
+            $payload['is_production'] = $isProduction;
+            $payload['environment'] = $isProduction ? MidtransEnvironment::Production : MidtransEnvironment::Sandbox;
+        } elseif (array_key_exists('environment', $data)) {
+            $env = $data['environment'] instanceof MidtransEnvironment
                 ? $data['environment']
                 : MidtransEnvironment::from((string) $data['environment']);
+            $payload['environment'] = $env;
+            $payload['is_production'] = $env->isProduction();
         }
 
         if (array_key_exists('merchant_id', $data)) {
@@ -300,6 +338,24 @@ class PlatformPaymentSettingService
             $payload['enabled_core_channels'] = $this->normalizeChannels($data['enabled_core_channels']);
         } elseif (! $existing->exists && $existing->enabled_core_channels === null) {
             $payload['enabled_core_channels'] = MidtransCoreChannel::values();
+        }
+
+        if (array_key_exists('enabled_channels', $data)) {
+            $payload['enabled_channels'] = $this->normalizeDirectChannels($data['enabled_channels']);
+        } elseif (! $existing->exists && $existing->enabled_channels === null) {
+            $payload['enabled_channels'] = PlatformPaymentSetting::DEFAULT_ENABLED_CHANNELS;
+        }
+
+        if (array_key_exists('payment_expiry_minutes', $data)) {
+            $expiryMinutes = (int) $data['payment_expiry_minutes'];
+
+            if ($expiryMinutes < 5 || $expiryMinutes > 1440) {
+                throw new InvalidArgumentException('Durasi kedaluwarsa pembayaran harus antara 5 hingga 1440 menit.');
+            }
+
+            $payload['payment_expiry_minutes'] = $expiryMinutes;
+        } elseif (! $existing->exists && $existing->payment_expiry_minutes === null) {
+            $payload['payment_expiry_minutes'] = PlatformPaymentSetting::DEFAULT_EXPIRY_MINUTES;
         }
 
         if ($userId !== null) {
@@ -355,6 +411,39 @@ class PlatformPaymentSettingService
 
             if (! in_array($value, $allowed, true)) {
                 throw new InvalidArgumentException("Unsupported Midtrans Core API channel [{$value}].");
+            }
+
+            $normalized[] = $value;
+        }
+
+        return array_values(array_unique($normalized));
+    }
+
+    /**
+     * Filter enabled Direct-to-Channel payment selections to canonical Platform channel slugs.
+     *
+     * @return list<string>
+     */
+    private function normalizeDirectChannels(mixed $channels): array
+    {
+        if (! is_array($channels)) {
+            return [];
+        }
+
+        $allowed = PlatformPaymentSetting::DEFAULT_ENABLED_CHANNELS;
+        $normalized = [];
+
+        foreach ($channels as $channel) {
+            $value = strtolower(trim((string) ($channel instanceof MidtransCoreChannel ? $channel->value : $channel)));
+
+            if ($value === 'mandiri_va') {
+                $value = 'echannel';
+            } elseif ($value === 'other_qris') {
+                $value = 'qris';
+            }
+
+            if (! in_array($value, $allowed, true)) {
+                throw new InvalidArgumentException("Unsupported Midtrans Direct-to-Channel option [{$value}].");
             }
 
             $normalized[] = $value;

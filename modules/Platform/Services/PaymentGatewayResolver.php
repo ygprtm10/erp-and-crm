@@ -89,7 +89,7 @@ class PaymentGatewayResolver
             throw new DomainException('Platform Midtrans server key is not configured.');
         }
 
-        if (! (bool) ($activeConfig['is_enabled'] ?? false)) {
+        if (! (bool) ($activeConfig['is_active'] ?? $activeConfig['is_enabled'] ?? false)) {
             throw new DomainException('Platform Midtrans payment gateway is currently disabled.');
         }
 
