@@ -175,23 +175,22 @@ class SaasSubscriptionFlowTest extends TestCase
     }
 
     /**
-     * Ensure public SaaS landing page at GET / returns 200 and renders dynamic Kledo bundles, modules, and portal CTAs.
+     * Ensure public SaaS landing page at GET / returns 200 and renders dynamic Kledo bundles, tenant CTAs, and zero backoffice links.
      */
     public function test_public_landing_page_displays_dynamic_bundles_modules_and_login_ctas(): void
     {
-        /** Arrange seeded SaaS catalog. */
+        /** Arrange seeded SaaS catalog and CMS defaults. */
         $this->seed(DatabaseSeeder::class);
 
-        /** Act and assert HTTP 200 with dynamic database bundles, modules, and CTA links. */
+        /** Act and assert HTTP 200 with dynamic database bundles, tenant CTAs, and zero /backoffice exposure. */
         $this->get('/')
             ->assertOk()
-            ->assertSee('4 Pilar Operasional Terpadu')
             ->assertSee('Starter')
             ->assertSee('Pro')
             ->assertSee('Elite')
             ->assertSee('Kasir POS')
-            ->assertSee('Akuntansi &amp; Laporan Keuangan', false)
             ->assertSee('/app/login')
-            ->assertSee('/backoffice/login');
+            ->assertSee('/app/register')
+            ->assertDontSee('/backoffice');
     }
 }

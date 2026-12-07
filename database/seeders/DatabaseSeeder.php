@@ -7,6 +7,7 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Modules\Accounting\Database\Seeders\AccountingDemoSeeder;
 use Modules\Core\Database\Seeders\CoreDemoSeeder;
+use Modules\Platform\Database\Seeders\LandingCmsSeeder;
 use Modules\Platform\Database\Seeders\SaasBundleSeeder;
 use Modules\Platform\Database\Seeders\SaasModuleSeeder;
 use Modules\Platform\Database\Seeders\SuperAdminSeeder;
@@ -23,11 +24,12 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        /** Always seed core Super Admin and SaaS module/bundle catalogs across all environments. */
+        /** Always seed core Super Admin, public CMS defaults, and SaaS module/bundle catalogs across all environments. */
         $this->call([
             SuperAdminSeeder::class,
             SaasModuleSeeder::class,
             SaasBundleSeeder::class,
+            LandingCmsSeeder::class,
         ]);
 
         /** Seed demo multi-tenant accounts and sample module data strictly in local/testing environments. */

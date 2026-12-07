@@ -19,6 +19,10 @@ export default defineConfig({
                 'modules/**/*.blade.php',
             ],
             fonts: [
+                bunny('Inter', {
+                    weights: [400, 500, 600, 700],
+                    optimizedFallbacks: false,
+                }),
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
                     optimizedFallbacks: false,

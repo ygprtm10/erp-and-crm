@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Platform\Providers;
 
 use App\Support\BaseModuleServiceProvider;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Modules\Platform\Actions\ActivateCompanyModulesAction;
 use Modules\Platform\Actions\UpdateCompanySettingsAction;
@@ -17,12 +18,17 @@ use Modules\Platform\Services\CompanyModuleManagementService;
 use Modules\Platform\Services\CompanyProvisioningService;
 use Modules\Platform\Services\CompanyStaffService;
 use Modules\Platform\Services\FonnteWhatsAppService;
+use Modules\Platform\Services\LandingPageDataService;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Platform\Services\PlatformPaymentSettingService;
 use Modules\Platform\Services\SaasLandingCatalogService;
 use Modules\Platform\Services\SaasMidtransWebhookService;
 use Modules\Platform\Services\SaasSubscriptionCheckoutService;
 use Modules\Platform\Services\TenantModuleCatalogService;
+use Modules\Platform\View\Components\Landing\Footer;
+use Modules\Platform\View\Components\Landing\Layout;
+use Modules\Platform\View\Components\Landing\MediaSlot;
+use Modules\Platform\View\Components\Landing\Navbar;
 use Modules\Transaction\Events\OrderPaid;
 
 /**
@@ -50,6 +56,7 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(CompanyProvisioningService::class);
         $this->app->singleton(CompanyStaffService::class);
         $this->app->singleton(SaasLandingCatalogService::class);
+        $this->app->singleton(LandingPageDataService::class);
         $this->app->singleton(SaasSubscriptionCheckoutService::class);
         $this->app->singleton(SaasMidtransWebhookService::class);
         $this->app->singleton(FonnteWhatsAppService::class);
@@ -63,6 +70,12 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
     public function boot(): void
     {
         parent::boot();
+
+        /** Register stateless public website Blade components using clean dot-notation tags. */
+        Blade::component('landing.layout', Layout::class);
+        Blade::component('landing.navbar', Navbar::class);
+        Blade::component('landing.footer', Footer::class);
+        Blade::component('landing.media-slot', MediaSlot::class);
 
         $this->commands([
             SendDueInvoiceRemindersCommand::class,
