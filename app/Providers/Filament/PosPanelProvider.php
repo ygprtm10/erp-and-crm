@@ -11,14 +11,17 @@ use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Panel;
 use Filament\PanelProvider;
-use Filament\Support\Colors\Color;
 use Filament\Support\Enums\Width;
+use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Modules\Platform\Http\Middleware\ApplyPlatformPanelTheme;
+use Modules\Platform\Services\PlatformBrandingService;
 use Modules\Transaction\Filament\Pages\PosCashierPage;
 
 /**
@@ -36,8 +39,10 @@ class PosPanelProvider extends PanelProvider
             ->path('pos')
             ->login()
             ->tenant(Company::class, slugAttribute: 'slug')
-            ->colors([
-                'primary' => Color::Blue,
+            ->brandName(static fn (): string => app(PlatformBrandingService::class)->getPanelBrandName(PlatformBrandingService::SCOPE_APP))
+            ->darkMode(true)
+            ->colors(static fn (): array => [
+                'primary' => app(PlatformBrandingService::class)->getFilamentPrimaryPalette(PlatformBrandingService::SCOPE_APP),
             ])
             ->viteTheme('resources/css/filament/app/theme.css')
             ->navigation(false)
@@ -46,6 +51,10 @@ class PosPanelProvider extends PanelProvider
             ->pages([
                 PosCashierPage::class,
             ])
+            ->renderHook(
+                PanelsRenderHook::SCRIPTS_AFTER,
+                static fn (): View => view('platform::filament.theme-sync-script'),
+            )
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
@@ -56,6 +65,7 @@ class PosPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
+                ApplyPlatformPanelTheme::class.':'.PlatformBrandingService::SCOPE_APP,
             ])
             ->authMiddleware([
                 Authenticate::class,

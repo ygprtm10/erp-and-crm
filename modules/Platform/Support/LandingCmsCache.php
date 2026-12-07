@@ -17,6 +17,7 @@ final class LandingCmsCache
      * @var list<string>
      */
     public const KEYS = [
+        'platform.branding.v1',
         'platform.cms.site_settings',
         'platform.cms.media_slots',
         'platform.cms.client_logos',

@@ -8,8 +8,10 @@ use App\Models\Company;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -19,11 +21,14 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 use Modules\Platform\Enums\SocialProofCountMode;
 use Modules\Platform\Models\LandingSiteSetting;
+use Modules\Platform\Services\PlatformAuditLogService;
+use Modules\Platform\Services\PlatformBrandingService;
 use UnitEnum;
 
 /**
@@ -86,9 +91,22 @@ class LandingCmsSettingsPage extends Page
     public function mount(): void
     {
         $settings = LandingSiteSetting::current();
+        $branding = app(PlatformBrandingService::class);
+        $appPrimaryColor = $branding->normalizeHexColor(
+            $settings->app_primary_color,
+            PlatformBrandingService::DEFAULT_APP_PRIMARY_COLOR,
+        );
+        $backofficePrimaryColor = $branding->normalizeHexColor(
+            $settings->backoffice_primary_color,
+            PlatformBrandingService::DEFAULT_BACKOFFICE_PRIMARY_COLOR,
+        );
 
         $this->form->fill([
             'brand_name' => $settings->brand_name,
+            'app_primary_color' => $appPrimaryColor,
+            'app_primary_color_preset' => array_key_exists($appPrimaryColor, PlatformBrandingService::COLOR_PRESETS) ? $appPrimaryColor : null,
+            'backoffice_primary_color' => $backofficePrimaryColor,
+            'backoffice_primary_color_preset' => array_key_exists($backofficePrimaryColor, PlatformBrandingService::COLOR_PRESETS) ? $backofficePrimaryColor : null,
             'brand_tagline_id' => $settings->brand_tagline_id,
             'brand_tagline_en' => $settings->brand_tagline_en,
             'social_proof_enabled' => (bool) $settings->social_proof_enabled,
@@ -155,6 +173,7 @@ class LandingCmsSettingsPage extends Page
                                             ->label('Nama Brand')
                                             ->required()
                                             ->maxLength(80)
+                                            ->helperText('Nama brand ini tampil otomatis di Website Publik serta di header/sidebar Panel App, Backoffice, Kasir POS, dan halaman pembayaran.')
                                             ->columnSpanFull(),
                                         TextInput::make('brand_tagline_id')
                                             ->label('Tagline (Bahasa Indonesia)')
@@ -236,6 +255,56 @@ class LandingCmsSettingsPage extends Page
                                             ->label('Metrik 3 — Label (EN)')
                                             ->required()
                                             ->maxLength(120),
+                                    ]),
+                            ]),
+
+                        Tab::make('Tema & Warna')
+                            ->icon(Heroicon::OutlinedSwatch)
+                            ->schema([
+                                Section::make('Warna Utama Aplikasi, Website Publik & Backoffice')
+                                    ->description('Atur warna utama secara terpisah antara ekosistem Aplikasi & Website Publik dengan Panel Super Admin Backoffice.')
+                                    ->columns(2)
+                                    ->schema([
+                                        Section::make('Warna Utama Aplikasi & Landing')
+                                            ->schema([
+                                                ColorPicker::make('app_primary_color')
+                                                    ->label('Warna Utama Aplikasi & Landing')
+                                                    ->required()
+                                                    ->regex('/^#[0-9A-Fa-f]{6}$/')
+                                                    ->live()
+                                                    ->helperText('Mengatur warna utama Website Publik (Landing, Fitur, Solusi, Harga, Blog, Bantuan), Panel App (/app), Kasir POS (/pos), dan halaman pembayaran (/pay).'),
+                                                Select::make('app_primary_color_preset')
+                                                    ->label('Preset Warna Cepat')
+                                                    ->placeholder('Pilih preset warna cepat...')
+                                                    ->options(PlatformBrandingService::COLOR_PRESETS)
+                                                    ->dehydrated(false)
+                                                    ->live()
+                                                    ->afterStateUpdated(static function (?string $state, Set $set): void {
+                                                        if (filled($state)) {
+                                                            $set('app_primary_color', strtoupper($state));
+                                                        }
+                                                    }),
+                                            ]),
+                                        Section::make('Warna Utama Panel Backoffice')
+                                            ->schema([
+                                                ColorPicker::make('backoffice_primary_color')
+                                                    ->label('Warna Utama Panel Backoffice')
+                                                    ->required()
+                                                    ->regex('/^#[0-9A-Fa-f]{6}$/')
+                                                    ->live()
+                                                    ->helperText('Khusus warna utama Panel Super Admin (/backoffice), terpisah dari Panel App & Website Publik.'),
+                                                Select::make('backoffice_primary_color_preset')
+                                                    ->label('Preset Warna Cepat')
+                                                    ->placeholder('Pilih preset warna cepat...')
+                                                    ->options(PlatformBrandingService::COLOR_PRESETS)
+                                                    ->dehydrated(false)
+                                                    ->live()
+                                                    ->afterStateUpdated(static function (?string $state, Set $set): void {
+                                                        if (filled($state)) {
+                                                            $set('backoffice_primary_color', strtoupper($state));
+                                                        }
+                                                    }),
+                                            ]),
                                     ]),
                             ]),
 
@@ -366,6 +435,13 @@ class LandingCmsSettingsPage extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('resetDefaultColors')
+                ->label('Reset Warna Default')
+                ->icon(Heroicon::OutlinedArrowPath)
+                ->color('gray')
+                ->action(function (): void {
+                    $this->resetDefaultColors();
+                }),
             Action::make('openWebsite')
                 ->label('Buka Website Publik')
                 ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
@@ -382,16 +458,76 @@ class LandingCmsSettingsPage extends Page
     }
 
     /**
-     * Persist validated CMS settings to the singleton LandingSiteSetting row.
+     * Persist validated CMS settings and theme colors to the singleton LandingSiteSetting row, clear branding cache, and record an audit log entry.
      */
     public function save(): void
     {
         $state = $this->form->getState();
+        $branding = app(PlatformBrandingService::class);
+
+        $state['app_primary_color'] = $branding->normalizeHexColor(
+            isset($state['app_primary_color']) ? (string) $state['app_primary_color'] : null,
+            PlatformBrandingService::DEFAULT_APP_PRIMARY_COLOR,
+        );
+        $state['backoffice_primary_color'] = $branding->normalizeHexColor(
+            isset($state['backoffice_primary_color']) ? (string) $state['backoffice_primary_color'] : null,
+            PlatformBrandingService::DEFAULT_BACKOFFICE_PRIMARY_COLOR,
+        );
+
+        unset($state['app_primary_color_preset'], $state['backoffice_primary_color_preset']);
+
         $settings = LandingSiteSetting::current();
         $settings->update($state);
+        $branding->flushCache();
+
+        app(PlatformAuditLogService::class)->record(
+            action: 'landing_settings.updated',
+            summary: "Updated website branding and theme colors ({$settings->brand_name})",
+            subject: $settings,
+            metadata: [
+                'brand_name' => $settings->brand_name,
+                'app_primary_color' => $settings->app_primary_color,
+                'backoffice_primary_color' => $settings->backoffice_primary_color,
+            ],
+        );
 
         Notification::make()
             ->title('Pengaturan Website & Social Proof berhasil disimpan.')
+            ->success()
+            ->send();
+    }
+
+    /**
+     * Reset both app/landing and backoffice primary colors back to their safe default hex tokens.
+     */
+    public function resetDefaultColors(): void
+    {
+        $branding = app(PlatformBrandingService::class);
+        $settings = LandingSiteSetting::current();
+
+        $settings->update([
+            'app_primary_color' => PlatformBrandingService::DEFAULT_APP_PRIMARY_COLOR,
+            'backoffice_primary_color' => PlatformBrandingService::DEFAULT_BACKOFFICE_PRIMARY_COLOR,
+        ]);
+        $branding->flushCache();
+
+        $this->data['app_primary_color'] = PlatformBrandingService::DEFAULT_APP_PRIMARY_COLOR;
+        $this->data['app_primary_color_preset'] = PlatformBrandingService::DEFAULT_APP_PRIMARY_COLOR;
+        $this->data['backoffice_primary_color'] = PlatformBrandingService::DEFAULT_BACKOFFICE_PRIMARY_COLOR;
+        $this->data['backoffice_primary_color_preset'] = PlatformBrandingService::DEFAULT_BACKOFFICE_PRIMARY_COLOR;
+
+        app(PlatformAuditLogService::class)->record(
+            action: 'landing_settings.colors_reset',
+            summary: 'Reset application and backoffice primary colors to defaults',
+            subject: $settings,
+            metadata: [
+                'app_primary_color' => PlatformBrandingService::DEFAULT_APP_PRIMARY_COLOR,
+                'backoffice_primary_color' => PlatformBrandingService::DEFAULT_BACKOFFICE_PRIMARY_COLOR,
+            ],
+        );
+
+        Notification::make()
+            ->title('Warna tema berhasil dikembalikan ke default.')
             ->success()
             ->send();
     }

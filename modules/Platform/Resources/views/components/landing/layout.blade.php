@@ -17,22 +17,78 @@
             <meta property="og:image" content="{{ $layout['seo']['og_image'] }}" />
         @endif
 
-        <!-- Anti-FOUC dark mode initializer executed before first paint -->
+        <!-- Anti-FOUC two-way Dark Mode initializer synced with Filament localStorage keys ('theme' and 'filament:theme:mode') -->
         <script>
             (function () {
+                var SHARED_KEY = 'theme';
+                var FILAMENT_KEY = 'filament:theme:mode';
+                var LEGACY_KEY = 'landing-theme';
+
+                var normalizeMode = function (value) {
+                    return value === 'dark' || value === 'light' || value === 'system' ? value : null;
+                };
+
+                var applyLandingTheme = function (mode) {
+                    var valid = normalizeMode(mode) || 'system';
+                    var prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                    var isDark = valid === 'dark' || (valid === 'system' && prefersDark);
+                    document.documentElement.classList.toggle('dark', isDark);
+                    window.dispatchEvent(new CustomEvent('platform-theme-synced', { detail: { mode: valid, isDark: isDark } }));
+                };
+
                 try {
-                    var stored = localStorage.getItem('landing-theme');
-                    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                    if (stored === 'dark' || (!stored && prefersDark)) {
-                        document.documentElement.classList.add('dark');
-                    } else {
-                        document.documentElement.classList.remove('dark');
+                    var legacy = normalizeMode(localStorage.getItem(LEGACY_KEY));
+                    var shared = normalizeMode(localStorage.getItem(SHARED_KEY));
+                    var filamentMode = normalizeMode(localStorage.getItem(FILAMENT_KEY));
+
+                    if (legacy) {
+                        localStorage.removeItem(LEGACY_KEY);
+                        if (!shared && !filamentMode) {
+                            shared = legacy;
+                        }
                     }
-                } catch (e) {}
+
+                    var resolved = shared || filamentMode || 'system';
+
+                    if (shared || filamentMode) {
+                        localStorage.setItem(SHARED_KEY, resolved);
+                        localStorage.setItem(FILAMENT_KEY, resolved);
+                    }
+
+                    applyLandingTheme(resolved);
+                } catch (e) {
+                    applyLandingTheme('system');
+                }
+
+                window.addEventListener('storage', function (event) {
+                    if (!event || (event.key !== SHARED_KEY && event.key !== FILAMENT_KEY)) {
+                        return;
+                    }
+
+                    var nextMode = normalizeMode(event.newValue);
+                    if (!nextMode) {
+                        return;
+                    }
+
+                    try {
+                        if (event.key === SHARED_KEY && localStorage.getItem(FILAMENT_KEY) !== nextMode) {
+                            localStorage.setItem(FILAMENT_KEY, nextMode);
+                        } else if (event.key === FILAMENT_KEY && localStorage.getItem(SHARED_KEY) !== nextMode) {
+                            localStorage.setItem(SHARED_KEY, nextMode);
+                        }
+                    } catch (e) {}
+
+                    applyLandingTheme(nextMode);
+                });
             })();
         </script>
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+
+        <!-- Dynamic Backoffice-managed primary theme CSS custom properties (strictly sanitized OKLCH/hex tokens) -->
+        @if (! empty($layout['themeCssVariables']))
+            <style id="platform-theme-variables">{!! $layout['themeCssVariables'] !!}</style>
+        @endif
     </head>
     <body class="min-h-screen bg-gray-50 font-sans text-gray-900 antialiased transition-colors duration-200 dark:bg-gray-950 dark:text-gray-100">
         <!-- Full-width slim top announcement bar for active public promo codes (scrolls naturally above sticky navbar) -->

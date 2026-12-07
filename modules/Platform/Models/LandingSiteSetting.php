@@ -13,6 +13,8 @@ use Modules\Platform\Models\Concerns\ClearsLandingCmsCache;
  *
  * @property int $id
  * @property string $brand_name
+ * @property string $app_primary_color
+ * @property string $backoffice_primary_color
  * @property string $brand_tagline_id
  * @property string $brand_tagline_en
  * @property bool $social_proof_enabled
@@ -59,6 +61,8 @@ class LandingSiteSetting extends Model
      */
     protected $fillable = [
         'brand_name',
+        'app_primary_color',
+        'backoffice_primary_color',
         'brand_tagline_id',
         'brand_tagline_en',
         'social_proof_enabled',
@@ -118,6 +122,8 @@ class LandingSiteSetting extends Model
     {
         return [
             'brand_name' => 'NusaERP',
+            'app_primary_color' => '#2563EB',
+            'backoffice_primary_color' => '#D97706',
             'brand_tagline_id' => 'Software Akuntansi, Penagihan, Stok & Kasir POS untuk UMKM Indonesia',
             'brand_tagline_en' => 'Accounting, Invoicing, Inventory & POS Software for Modern SMEs',
             'social_proof_enabled' => true,

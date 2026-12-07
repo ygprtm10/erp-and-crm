@@ -15,7 +15,6 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
-use Filament\Support\Colors\Color;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -30,6 +29,8 @@ use Modules\Core\Filament\CorePlugin;
 use Modules\Platform\Filament\Pages\Auth\RegisterUserPage;
 use Modules\Platform\Filament\Pages\Tenancy\RegisterCompanyPage;
 use Modules\Platform\Filament\PlatformTenantPlugin;
+use Modules\Platform\Http\Middleware\ApplyPlatformPanelTheme;
+use Modules\Platform\Services\PlatformBrandingService;
 use Modules\Transaction\Filament\TransactionPlugin;
 
 /**
@@ -51,8 +52,10 @@ class AppPanelProvider extends PanelProvider
             ->emailVerification()
             ->tenant(Company::class, slugAttribute: 'slug')
             ->tenantRegistration(RegisterCompanyPage::class)
-            ->colors([
-                'primary' => Color::Blue,
+            ->brandName(static fn (): string => app(PlatformBrandingService::class)->getPanelBrandName(PlatformBrandingService::SCOPE_APP))
+            ->darkMode(true)
+            ->colors(static fn (): array => [
+                'primary' => app(PlatformBrandingService::class)->getFilamentPrimaryPalette(PlatformBrandingService::SCOPE_APP),
             ])
             ->navigationGroups([
                 NavigationGroup::make('Penjualan'),
@@ -103,6 +106,10 @@ class AppPanelProvider extends PanelProvider
                     ]);
                 },
             )
+            ->renderHook(
+                PanelsRenderHook::SCRIPTS_AFTER,
+                static fn (): View => view('platform::filament.theme-sync-script'),
+            )
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
@@ -113,6 +120,7 @@ class AppPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
+                ApplyPlatformPanelTheme::class.':'.PlatformBrandingService::SCOPE_APP,
             ])
             ->authMiddleware([
                 Authenticate::class,

@@ -35,10 +35,11 @@ class LandingPageDataService
     private const CACHE_TTL_SECONDS = 3600;
 
     /**
-     * Optional injected catalog pricing service (resolved lazily when constructed directly in unit tests).
+     * Optional injected catalog pricing and branding services (resolved lazily when constructed directly in unit tests).
      */
     public function __construct(
         private readonly ?SaasCatalogPricingService $catalogPricingService = null,
+        private readonly ?PlatformBrandingService $brandingService = null,
     ) {}
 
     /**
@@ -47,6 +48,14 @@ class LandingPageDataService
     private function catalogPricing(): SaasCatalogPricingService
     {
         return $this->catalogPricingService ?? app(SaasCatalogPricingService::class);
+    }
+
+    /**
+     * Resolve the single-source-of-truth platform branding and theme color service.
+     */
+    private function branding(): PlatformBrandingService
+    {
+        return $this->brandingService ?? app(PlatformBrandingService::class);
     }
 
     /**
@@ -97,6 +106,8 @@ class LandingPageDataService
             ],
             'announcementPromos' => $this->buildAnnouncementPromos($lang),
             'isPricingPage' => request()->routeIs('platform.pricing'),
+            'themePrimaryHex' => $this->branding()->getAppPrimaryColor(),
+            'themeCssVariables' => $this->branding()->getLandingCssVariables(),
             'currentYear' => (string) now()->year,
         ];
     }

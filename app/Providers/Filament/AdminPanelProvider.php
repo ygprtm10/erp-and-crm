@@ -11,8 +11,9 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
-use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -20,6 +21,8 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Modules\Platform\Filament\PlatformAdminPlugin;
+use Modules\Platform\Http\Middleware\ApplyPlatformPanelTheme;
+use Modules\Platform\Services\PlatformBrandingService;
 
 /**
  * Configures the Super Admin Filament 5 panel at /backoffice without multi-tenancy.
@@ -35,8 +38,10 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('backoffice')
             ->login()
-            ->colors([
-                'primary' => Color::Amber,
+            ->brandName(static fn (): string => app(PlatformBrandingService::class)->getPanelBrandName(PlatformBrandingService::SCOPE_BACKOFFICE))
+            ->darkMode(true)
+            ->colors(static fn (): array => [
+                'primary' => app(PlatformBrandingService::class)->getFilamentPrimaryPalette(PlatformBrandingService::SCOPE_BACKOFFICE),
             ])
             ->navigationGroups([
                 'Katalog & Promo',
@@ -65,6 +70,10 @@ class AdminPanelProvider extends PanelProvider
             ->plugins([
                 PlatformAdminPlugin::make(),
             ])
+            ->renderHook(
+                PanelsRenderHook::SCRIPTS_AFTER,
+                static fn (): View => view('platform::filament.theme-sync-script'),
+            )
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
@@ -75,6 +84,7 @@ class AdminPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
+                ApplyPlatformPanelTheme::class.':'.PlatformBrandingService::SCOPE_BACKOFFICE,
             ])
             ->authMiddleware([
                 Authenticate::class,
