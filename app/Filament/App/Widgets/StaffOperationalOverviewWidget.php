@@ -9,9 +9,11 @@ use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Facades\Auth;
+use Modules\Accounting\Services\KledoDashboardMetricsService;
 use Modules\Core\Filament\Resources\ContactResource;
 use Modules\Core\Filament\Resources\InventoryStockResource;
 use Modules\Core\Filament\Resources\ProductResource;
+use Modules\Core\Filament\Resources\StockAdjustmentResource;
 use Modules\Platform\Enums\CompanyPermission;
 use Modules\Platform\Enums\CompanyRole;
 use Modules\Transaction\Filament\Pages\PosCashierPage;
@@ -22,7 +24,7 @@ use Modules\Transaction\Filament\Resources\PurchaseBillResource;
 use Modules\Transaction\Filament\Resources\PurchaseOrderResource;
 
 /**
- * Role-tailored operational welcome widget for non-financial staff (Cashier & WarehouseStaff) without exposing sensitive financial metrics.
+ * Role-tailored operational overview widget for non-financial staff (Cashier & WarehouseStaff) without exposing sensitive company financial data.
  */
 class StaffOperationalOverviewWidget extends Widget
 {
@@ -33,6 +35,8 @@ class StaffOperationalOverviewWidget extends Widget
     protected int|string|array $columnSpan = 'full';
 
     /**
+     * Pure Zero-PHP Filament 5 Blade view for staff operational dashboard cards.
+     *
      * @var view-string
      */
     protected string $view = 'filament.app.widgets.staff-operational-overview-widget';
@@ -51,7 +55,7 @@ class StaffOperationalOverviewWidget extends Widget
     }
 
     /**
-     * Prepare pre-computed greeting, role badge, and role-appropriate shortcut actions for Zero-PHP Blade rendering.
+     * Prepare role-safe operational summaries (Cashier shift/sales or Warehouse stock/PO counts) and shortcuts for Zero-PHP Blade rendering.
      *
      * @return array<string, mixed>
      */
@@ -67,17 +71,29 @@ class StaffOperationalOverviewWidget extends Widget
                 'roleLabel' => '',
                 'roleColor' => 'gray',
                 'roleDescription' => '',
+                'isCashier' => false,
+                'isWarehouse' => false,
+                'posUrl' => null,
+                'cashierMetrics' => null,
+                'warehouseMetrics' => null,
                 'shortcuts' => [],
             ];
         }
 
         $role = $user->roleForCompany($tenant) ?? CompanyRole::Cashier;
+        $summary = app(KledoDashboardMetricsService::class)->getStaffOperationalSummary($tenant, $user);
+        $isCashier = $role === CompanyRole::Cashier;
+        $isWarehouse = $role === CompanyRole::WarehouseStaff;
+        $posUrl = ($user->hasCompanyPermission($tenant, CompanyPermission::AccessPos) && $tenant->hasActiveModule('pos'))
+            ? PosCashierPage::getUrl(panel: 'pos', tenant: $tenant)
+            : null;
+
         $shortcuts = [];
 
-        if ($user->hasCompanyPermission($tenant, CompanyPermission::AccessPos) && $tenant->hasActiveModule('pos')) {
+        if ($posUrl !== null) {
             $shortcuts[] = [
                 'label' => 'Buka Kasir POS',
-                'url' => PosCashierPage::getUrl(panel: 'pos', tenant: $tenant),
+                'url' => $posUrl,
                 'color' => 'primary',
                 'icon' => 'heroicon-o-computer-desktop',
             ];
@@ -113,6 +129,12 @@ class StaffOperationalOverviewWidget extends Widget
                 'url' => InventoryStockResource::getUrl('index', ['tenant' => $tenant]),
                 'color' => 'primary',
                 'icon' => 'heroicon-o-archive-box',
+            ];
+            $shortcuts[] = [
+                'label' => 'Penyesuaian Stok',
+                'url' => StockAdjustmentResource::getUrl('create', ['tenant' => $tenant]),
+                'color' => 'gray',
+                'icon' => 'heroicon-o-adjustments-vertical',
             ];
         }
 
@@ -155,8 +177,12 @@ class StaffOperationalOverviewWidget extends Widget
             'roleLabel' => $role->label(),
             'roleColor' => $role->color(),
             'roleDescription' => $role->description(),
+            'isCashier' => $isCashier,
+            'isWarehouse' => $isWarehouse,
+            'posUrl' => $posUrl,
+            'cashierMetrics' => $isCashier ? $summary['cashier_metrics'] : null,
+            'warehouseMetrics' => $isWarehouse ? $summary['warehouse_metrics'] : null,
             'shortcuts' => $shortcuts,
         ];
     }
 }
-

@@ -68,7 +68,7 @@ class User extends Authenticatable implements FilamentUser, HasTenants, MustVeri
     {
         return $this->belongsToMany(Company::class, 'company_user')
             ->using(CompanyUser::class)
-            ->withPivot(['branch_id', 'role_id', 'role', 'is_owner'])
+            ->withPivot(['branch_id', 'role_id', 'role', 'is_owner', 'dashboard_preferences'])
             ->withTimestamps();
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Modules\Platform\Http\Controllers\BackofficeSubscriptionExportController;
+use Modules\Platform\Http\Controllers\KledoDashboardExportController;
 use Modules\Platform\Http\Controllers\LandingPageController;
 use Modules\Platform\Http\Controllers\PublicBlogController;
 use Modules\Platform\Http\Controllers\PublicHelpCenterController;
@@ -68,3 +69,13 @@ Route::middleware(['auth'])->prefix('backoffice')->group(function (): void {
         ->whereNumber('subscriptionId')
         ->name('platform.backoffice.subscriptions.receipt-pdf');
 });
+
+/**
+ * Authenticated, RBAC-protected tenant Kledo Dashboard PDF summary export route.
+ */
+Route::middleware(['auth'])
+    ->prefix('app/{company:slug}/dashboard')
+    ->group(function (): void {
+        Route::get('/export-pdf', [KledoDashboardExportController::class, 'exportPdf'])
+            ->name('platform.app.dashboard.export-pdf');
+    });

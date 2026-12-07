@@ -109,7 +109,7 @@ class Company extends Model implements HasAvatar, HasName
     {
         return $this->belongsToMany(User::class, 'company_user')
             ->using(CompanyUser::class)
-            ->withPivot(['branch_id', 'role_id', 'role', 'is_owner'])
+            ->withPivot(['branch_id', 'role_id', 'role', 'is_owner', 'dashboard_preferences'])
             ->withTimestamps();
     }
 

@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\Accounting\Tests\Feature;
 
-use App\Filament\App\Widgets\KledoCashflowChartWidget;
+use App\Filament\App\Widgets\KledoCashBankBalancesWidget;
+use App\Filament\App\Widgets\KledoWatchlistAccountsWidget;
 use App\Models\Company;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -132,22 +133,24 @@ class AgingReportAndKledoDashboardTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        /** 1. Elite tenant (Rusunawa Sejahtera) sees all 4 KPI cards, Cashflow chart, and Upcoming/Overdue bills. */
+        /** 1. Elite tenant (Rusunawa Sejahtera) sees all Kledo KPI cards, AR/AP cards, charts, Cash & Bank, Watchlist, and due bills. */
         $rusunawa = Company::query()->where('slug', 'rusunawa-sejahtera')->firstOrFail();
         $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
 
         $this->actingAs($rusunawaOwner)
             ->get('/app/'.$rusunawa->slug)
             ->assertOk()
-            ->assertSee('Total Saldo Kas & Bank')
-            ->assertSee('Piutang Belum Dibayar')
-            ->assertSee('Utang Belum Dibayar')
-            ->assertSee('Laba Bersih Bulan Ini')
-            ->assertSee('Arus Kas 6 Bulan Terakhir')
-            ->assertSee('Tagihan Segera Jatuh Tempo & Overdue')
+            ->assertSee('Total Kas & Bank')
+            ->assertSee('Tagihan yang Perlu Diterima')
+            ->assertSee('Tagihan yang Perlu Dibayar')
+            ->assertSee('Estimasi Laba Bersih')
+            ->assertSee('Arus Kas')
+            ->assertSee('Akun Pantauan (Watchlist Account)')
+            ->assertSee('Tagihan Jatuh Tempo Terdekat')
             ->assertSee('BILL-RSN-002');
 
-        $this->assertTrue(KledoCashflowChartWidget::canView());
+        $this->assertTrue(KledoCashBankBalancesWidget::canView());
+        $this->assertTrue(KledoWatchlistAccountsWidget::canView());
 
         /** 2. Pro tenant (CV Mandiri Jasa) renders dashboard cleanly with accounting widgets. */
         $cvMandiri = Company::query()->where('slug', 'cv-mandiri-jasa')->firstOrFail();
@@ -159,10 +162,10 @@ class AgingReportAndKledoDashboardTest extends TestCase
         $this->actingAs($jasaOwner)
             ->get('/app/'.$cvMandiri->slug)
             ->assertOk()
-            ->assertSee('Total Saldo Kas & Bank')
+            ->assertSee('Total Kas & Bank')
             ->assertSee('BILL-JASA-001');
 
-        /** 3. Starter tenant (ZERO add-on modules) renders dashboard cleanly without Cash & Bank or Cashflow chart widgets. */
+        /** 3. Starter tenant (ZERO add-on modules) renders dashboard cleanly without Accounting-only Cash & Bank or Watchlist widgets. */
         $starterUser = User::factory()->create(['email' => 'starter-dash@test.com']);
         $starterCompany = Company::query()->create([
             'name' => 'UMKM Starter Dashboard',
@@ -178,13 +181,14 @@ class AgingReportAndKledoDashboardTest extends TestCase
         $this->actingAs($starterUser)
             ->get('/app/'.$starterCompany->slug)
             ->assertOk()
-            ->assertSee('Piutang Belum Dibayar')
-            ->assertSee('Utang Belum Dibayar')
-            ->assertSee('Tagihan Segera Jatuh Tempo & Overdue')
-            ->assertDontSee('Total Saldo Kas & Bank')
-            ->assertDontSee('Arus Kas 6 Bulan Terakhir');
+            ->assertSee('Tagihan yang Perlu Diterima')
+            ->assertSee('Tagihan yang Perlu Dibayar')
+            ->assertSee('Tagihan Jatuh Tempo Terdekat')
+            ->assertDontSee('Saldo Kas & Bank')
+            ->assertDontSee('Akun Pantauan (Watchlist Account)');
 
-        $this->assertFalse(KledoCashflowChartWidget::canView());
+        $this->assertFalse(KledoCashBankBalancesWidget::canView());
+        $this->assertFalse(KledoWatchlistAccountsWidget::canView());
     }
 }
 

@@ -1,5 +1,5 @@
-<!-- Real-time tenant free trial status banner built strictly with native Filament 5 Blade components -->
 <x-filament-widgets::widget>
+    <!-- Real-time tenant free trial status banner built strictly with native Filament 5 Blade components -->
     @if ($shouldRender)
         <!-- Native Filament section adapting cleanly to Light and Dark Mode -->
         <x-filament::section :icon="$icon">

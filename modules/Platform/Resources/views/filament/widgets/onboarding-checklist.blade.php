@@ -1,5 +1,5 @@
-<!-- Interactive Owner onboarding checklist built strictly with native Filament 5 Blade components -->
 <x-filament-widgets::widget>
+    <!-- Interactive Owner onboarding checklist built strictly with native Filament 5 Blade components -->
     @if ($shouldRender)
         <!-- Native Filament section containing dynamic progress summary and 4 setup milestones -->
         <x-filament::section

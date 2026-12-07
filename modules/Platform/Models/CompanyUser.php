@@ -20,6 +20,7 @@ use Modules\Platform\Enums\CompanyRole;
  * @property int|null $role_id
  * @property CompanyRole|null $role
  * @property bool $is_owner
+ * @property array<string, mixed>|null $dashboard_preferences
  */
 class CompanyUser extends Pivot
 {
@@ -47,6 +48,7 @@ class CompanyUser extends Pivot
         return [
             'role' => CompanyRole::class,
             'is_owner' => 'boolean',
+            'dashboard_preferences' => 'array',
         ];
     }
 

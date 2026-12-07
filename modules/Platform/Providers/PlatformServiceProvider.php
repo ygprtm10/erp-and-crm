@@ -17,6 +17,7 @@ use Modules\Platform\Listeners\SendOrderPaidWhatsAppListener;
 use Modules\Platform\Services\CompanyModuleManagementService;
 use Modules\Platform\Services\CompanyProvisioningService;
 use Modules\Platform\Services\CompanyStaffService;
+use Modules\Platform\Services\DashboardPreferenceService;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use Modules\Platform\Services\LandingPageDataService;
 use Modules\Platform\Services\PaymentGatewayResolver;
@@ -68,6 +69,7 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
         $this->app->singleton(CompanyModuleManagementService::class);
         $this->app->singleton(CompanyProvisioningService::class);
         $this->app->singleton(CompanyStaffService::class);
+        $this->app->scoped(DashboardPreferenceService::class);
         $this->app->singleton(SaasLandingCatalogService::class);
         $this->app->singleton(LandingPageDataService::class);
         $this->app->singleton(SaasSubscriptionCheckoutService::class);

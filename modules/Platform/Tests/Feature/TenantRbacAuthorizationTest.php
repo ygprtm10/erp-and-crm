@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Modules\Platform\Tests\Feature;
 
-use App\Filament\App\Widgets\KledoCashflowChartWidget;
-use App\Filament\App\Widgets\KledoFinancialOverviewWidget;
-use App\Filament\App\Widgets\KledoUpcomingBillsWidget;
+use App\Filament\App\Widgets\KledoCashBankBalancesWidget;
+use App\Filament\App\Widgets\KledoCashFlowChartWidget;
+use App\Filament\App\Widgets\KledoExecutiveKpiWidget;
+use App\Filament\App\Widgets\KledoOperationalAlertsWidget;
+use App\Filament\App\Widgets\KledoProfitLossChartWidget;
+use App\Filament\App\Widgets\KledoWatchlistAccountsWidget;
 use App\Filament\App\Widgets\StaffOperationalOverviewWidget;
 use App\Models\Company;
 use App\Models\User;
@@ -80,13 +83,16 @@ class TenantRbacAuthorizationTest extends TestCase
         $this->actingAs($owner)
             ->get('/app/'.$rusunawa->slug)
             ->assertOk()
-            ->assertSee('Total Saldo Kas & Bank')
-            ->assertSee('Laba Bersih Bulan Ini')
+            ->assertSee('Total Kas & Bank')
+            ->assertSee('Estimasi Laba Bersih')
             ->assertSee('Pemilik Usaha');
 
-        $this->assertTrue(KledoFinancialOverviewWidget::canView());
-        $this->assertTrue(KledoCashflowChartWidget::canView());
-        $this->assertTrue(KledoUpcomingBillsWidget::canView());
+        $this->assertTrue(KledoExecutiveKpiWidget::canView());
+        $this->assertTrue(KledoCashFlowChartWidget::canView());
+        $this->assertTrue(KledoProfitLossChartWidget::canView());
+        $this->assertTrue(KledoCashBankBalancesWidget::canView());
+        $this->assertTrue(KledoWatchlistAccountsWidget::canView());
+        $this->assertTrue(KledoOperationalAlertsWidget::canView());
         $this->assertFalse(StaffOperationalOverviewWidget::canView());
 
         $allowedUrls = [
@@ -126,13 +132,16 @@ class TenantRbacAuthorizationTest extends TestCase
             ->assertOk()
             ->assertSee('Kasir Warung Rusunawa')
             ->assertSee('Buka Kasir POS')
-            ->assertDontSee('Total Saldo Kas & Bank')
-            ->assertDontSee('Laba Bersih Bulan Ini')
-            ->assertDontSee('Arus Kas 6 Bulan Terakhir');
+            ->assertDontSee('Total Kas & Bank')
+            ->assertDontSee('Estimasi Laba Bersih')
+            ->assertDontSee('Akun Pantauan (Watchlist Account)');
 
-        $this->assertFalse(KledoFinancialOverviewWidget::canView());
-        $this->assertFalse(KledoCashflowChartWidget::canView());
-        $this->assertFalse(KledoUpcomingBillsWidget::canView());
+        $this->assertFalse(KledoExecutiveKpiWidget::canView());
+        $this->assertFalse(KledoCashFlowChartWidget::canView());
+        $this->assertFalse(KledoProfitLossChartWidget::canView());
+        $this->assertFalse(KledoCashBankBalancesWidget::canView());
+        $this->assertFalse(KledoWatchlistAccountsWidget::canView());
+        $this->assertFalse(KledoOperationalAlertsWidget::canView());
         $this->assertTrue(StaffOperationalOverviewWidget::canView());
 
         /** Sidebar must show ONLY Cashier-allowed groups and items. */
@@ -201,8 +210,8 @@ class TenantRbacAuthorizationTest extends TestCase
         $this->actingAs($financeAdmin)
             ->get('/app/'.$rusunawa->slug)
             ->assertOk()
-            ->assertSee('Total Saldo Kas & Bank')
-            ->assertSee('Laba Bersih Bulan Ini');
+            ->assertSee('Total Kas & Bank')
+            ->assertSee('Estimasi Laba Bersih');
 
         /** Sidebar must hide Buka Kasir POS, Stok & Inventori, Penyesuaian Stok, and Owner settings/staff while keeping Shift Kasir & Tag / Divisi. */
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
@@ -280,8 +289,8 @@ class TenantRbacAuthorizationTest extends TestCase
             ->assertOk()
             ->assertSee('Staf Gudang Rusunawa')
             ->assertSee('Stok & Inventori')
-            ->assertDontSee('Total Saldo Kas & Bank')
-            ->assertDontSee('Laba Bersih Bulan Ini');
+            ->assertDontSee('Total Kas & Bank')
+            ->assertDontSee('Estimasi Laba Bersih');
 
         /** Sidebar must show ONLY WarehouseStaff-allowed groups. */
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
