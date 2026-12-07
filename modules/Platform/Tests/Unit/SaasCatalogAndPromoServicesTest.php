@@ -6,11 +6,14 @@ namespace Modules\Platform\Tests\Unit;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Modules\Platform\Enums\PromoDiscountType;
 use Modules\Platform\Models\PlatformAuditLog;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
+use Modules\Platform\Models\SaasPromoCode;
 use Modules\Platform\Services\PlatformAuditLogService;
 use Modules\Platform\Services\SaasCatalogPricingService;
+use Modules\Platform\View\Components\Landing\PromoAnnouncementBar;
 use Tests\TestCase;
 
 /**
@@ -131,5 +134,104 @@ class SaasCatalogAndPromoServicesTest extends TestCase
         $this->assertArrayNotHasKey('server_key', $log->metadata ?? []);
         $this->assertArrayNotHasKey('password', $log->metadata['nested'] ?? []);
         $this->assertSame('ok', $log->metadata['nested']['safe_key'] ?? null);
+    }
+
+    /**
+     * Ensure getPublicPromoBanners formats localized headlines and validity dates while excluding hidden, inactive, expired, and exhausted promos.
+     */
+    public function test_get_public_promo_banners_formats_localized_entries_and_filters_ineligible_promos(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-07 12:00:00', 'Asia/Jakarta'));
+
+        /** Active visible promo with localized descriptions and end date. */
+        SaasPromoCode::query()->create([
+            'code' => 'HEMAT20',
+            'name' => 'Promo Hemat 20%',
+            'description_id' => 'Diskon 20% (maks. Rp 200.000) khusus Paket Pro & Elite',
+            'description_en' => '20% off (up to Rp 200,000) for Pro & Elite plans',
+            'discount_type' => PromoDiscountType::Percentage,
+            'discount_value' => '20.0000',
+            'max_discount_amount' => '200000.0000',
+            'starts_at' => now()->subDay(),
+            'ends_at' => Carbon::parse('2027-06-07 23:59:59', 'Asia/Jakarta'),
+            'is_active' => true,
+            'show_banner_on_pricing' => true,
+        ]);
+
+        /** Ineligible promos: hidden, expired, and exhausted quota. */
+        SaasPromoCode::query()->create([
+            'code' => 'HIDDEN10',
+            'name' => 'Hidden Promo',
+            'discount_type' => PromoDiscountType::Fixed,
+            'discount_value' => '10000.0000',
+            'is_active' => true,
+            'show_banner_on_pricing' => false,
+        ]);
+
+        SaasPromoCode::query()->create([
+            'code' => 'EXPIRED20',
+            'name' => 'Expired Promo',
+            'discount_type' => PromoDiscountType::Fixed,
+            'discount_value' => '20000.0000',
+            'ends_at' => now()->subMinute(),
+            'is_active' => true,
+            'show_banner_on_pricing' => true,
+        ]);
+
+        SaasPromoCode::query()->create([
+            'code' => 'FULLQUOTA',
+            'name' => 'Exhausted Quota Promo',
+            'discount_type' => PromoDiscountType::Fixed,
+            'discount_value' => '25000.0000',
+            'max_total_uses' => 5,
+            'used_count' => 5,
+            'is_active' => true,
+            'show_banner_on_pricing' => true,
+        ]);
+
+        $service = app(SaasCatalogPricingService::class);
+        $service->flushCache();
+
+        $idBanners = $service->getPublicPromoBanners('id');
+        $this->assertCount(1, $idBanners);
+        $this->assertSame('HEMAT20', $idBanners[0]['code']);
+        $this->assertSame('Diskon 20% (maks. Rp 200.000) khusus Paket Pro & Elite', $idBanners[0]['headline']);
+        $this->assertSame('s/d 07 Jun 2027', $idBanners[0]['valid_until_text']);
+
+        $enBanners = $service->getPublicPromoBanners('en');
+        $this->assertCount(1, $enBanners);
+        $this->assertSame('20% off (up to Rp 200,000) for Pro & Elite plans', $enBanners[0]['headline']);
+        $this->assertSame('until Jun 07, 2027', $enBanners[0]['valid_until_text']);
+    }
+
+    /**
+     * Ensure PromoAnnouncementBar computes empty, single, multi-promo flags, and deterministic dismiss signatures.
+     */
+    public function test_promo_announcement_bar_component_computes_visibility_flags_and_dismiss_signature(): void
+    {
+        $emptyBar = new PromoAnnouncementBar([]);
+        $this->assertFalse($emptyBar->hasPromos);
+        $this->assertFalse($emptyBar->hasMultiple);
+        $this->assertSame(0, $emptyBar->promoCount);
+        $this->assertSame('', $emptyBar->dismissSignature);
+
+        $singleBar = new PromoAnnouncementBar([
+            ['code' => 'HEMAT20', 'headline' => 'Diskon 20%', 'valid_until_text' => null, 'cta_url' => '/harga'],
+        ]);
+        $this->assertTrue($singleBar->hasPromos);
+        $this->assertFalse($singleBar->hasMultiple);
+        $this->assertSame(1, $singleBar->promoCount);
+        $this->assertSame('HEMAT20', $singleBar->dismissSignature);
+
+        $multiBar = new PromoAnnouncementBar([
+            ['code' => 'HEMAT20', 'headline' => 'Diskon 20%', 'valid_until_text' => null, 'cta_url' => '/harga'],
+            ['code' => 'BONUS50K', 'headline' => 'Potongan Rp 50.000', 'valid_until_text' => 's/d 07 Jun 2027', 'cta_url' => '/harga'],
+        ], showPricingCta: false);
+        $this->assertTrue($multiBar->hasPromos);
+        $this->assertTrue($multiBar->hasMultiple);
+        $this->assertSame(2, $multiBar->promoCount);
+        $this->assertFalse($multiBar->showPricingCta);
+        $this->assertSame('BONUS50K,HEMAT20', $multiBar->dismissSignature);
+        $this->assertNotSame($singleBar->dismissSignature, $multiBar->dismissSignature);
     }
 }

@@ -272,7 +272,7 @@ class SaasPromoCodeResource extends Resource
                     ->label('Tipe Diskon')
                     ->options(PromoDiscountType::options()),
                 TernaryFilter::make('show_banner_on_pricing')
-                    ->label('Tampil di Banner'),
+                    ->label('Tampil di Announcement Bar'),
             ])
             ->recordActions([
                 EditAction::make(),

@@ -160,10 +160,10 @@ class SingleSourceOfTruthPricingSyncTest extends TestCase
         $rusunawaOwner = User::query()->where('email', 'rusunawa@test.com')->firstOrFail();
         $hemat20 = SaasPromoCode::query()->where('code', 'HEMAT20')->firstOrFail();
 
-        /** 1. Verify Top Announcement Bar appears strictly before <header> on /, /fitur, and /harga, with zero inline promo card inside /harga <main>. */
+        /** 1. Verify Top Announcement Bar appears strictly before <header> across all public website pages, with zero inline promo card inside <main>. */
         $this->get('/locale/id')->assertRedirect();
 
-        foreach (['/', '/fitur', '/harga'] as $path) {
+        foreach (['/', '/fitur', '/solusi', '/solusi/multi-unit', '/harga', '/blog', '/bantuan', '/tentang'] as $path) {
             $response = $this->get($path)->assertOk();
             $html = (string) $response->getContent();
 
@@ -186,6 +186,23 @@ class SingleSourceOfTruthPricingSyncTest extends TestCase
                 $this->assertStringContainsString('Lihat Harga', substr($html, $barPos, $headerPos - $barPos));
             }
         }
+
+        /** 1b. Verify enabling a second promo code renders prev/next navigation arrows in the slim single-row bar. */
+        $diskon50k = SaasPromoCode::query()->where('code', 'DISKON50K')->firstOrFail();
+        $diskon50k->update(['show_banner_on_pricing' => true]);
+
+        $multiHtml = (string) $this->get('/')->assertOk()->getContent();
+        $multiBarPos = strpos($multiHtml, 'data-promo-announcement-bar="true"');
+        $multiHeaderPos = strpos($multiHtml, '<header');
+        $this->assertNotFalse($multiBarPos);
+        $this->assertNotFalse($multiHeaderPos);
+        $multiBarSnippet = substr($multiHtml, $multiBarPos, $multiHeaderPos - $multiBarPos);
+        $this->assertStringContainsString('HEMAT20', $multiBarSnippet);
+        $this->assertStringContainsString('DISKON50K', $multiBarSnippet);
+        $this->assertStringContainsString('Promo sebelumnya', $multiBarSnippet);
+        $this->assertStringContainsString('Promo berikutnya', $multiBarSnippet);
+
+        $diskon50k->update(['show_banner_on_pricing' => false]);
 
         /** 2. Verify English locale renders localized headline and Copy label in Top Announcement Bar. */
         $this->get('/locale/en')->assertRedirect();
