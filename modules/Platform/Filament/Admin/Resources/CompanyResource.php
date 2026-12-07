@@ -38,16 +38,22 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Modules\Platform\Enums\CompanyModuleStatus;
+use Modules\Platform\Enums\SubscriptionStatus;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\CreateCompany;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\EditCompany;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\ListCompanies;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\Pages\ViewCompany;
 use Modules\Platform\Filament\Admin\Resources\CompanyResource\RelationManagers\CompanyModulesRelationManager;
+use Modules\Platform\Filament\Admin\Resources\CompanyResource\RelationManagers\SubscriptionInvoicesRelationManager;
 use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\SaasBundle;
 use Modules\Platform\Models\SaasModule;
+use Modules\Platform\Models\SaasSubscription;
 use Modules\Platform\Services\CompanyModuleManagementService;
 use Modules\Platform\Services\CompanyProvisioningService;
+use Modules\Platform\Services\PlatformAuditLogService;
+use Modules\Platform\Services\SaasCatalogPricingService;
+use Modules\Platform\Services\SaasRevenueAnalyticsService;
 use UnitEnum;
 
 /**
@@ -73,10 +79,30 @@ class CompanyResource extends Resource
     /**
      * The navigation group in the Super Admin sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Tenant Management';
+    protected static string|UnitEnum|null $navigationGroup = 'Pelanggan & Pendapatan';
 
     /**
-     * Eager-load company module entitlements and definitions to prevent N+1 queries in ListCompanies.
+     * The Indonesian navigation label shown in /backoffice.
+     */
+    protected static ?string $navigationLabel = 'Perusahaan & Tenant';
+
+    /**
+     * The singular model label.
+     */
+    protected static ?string $modelLabel = 'Perusahaan';
+
+    /**
+     * The plural model label.
+     */
+    protected static ?string $pluralModelLabel = 'Perusahaan & Tenant';
+
+    /**
+     * Sort order inside Pelanggan & Pendapatan.
+     */
+    protected static ?int $navigationSort = 2;
+
+    /**
+     * Eager-load company module entitlements, owners, and paid subscriptions to prevent N+1 queries in ListCompanies.
      */
     public static function getEloquentQuery(): Builder
     {
@@ -85,6 +111,10 @@ class CompanyResource extends Resource
                 'companyModules' => static fn ($query) => $query
                     ->withoutGlobalScope('company')
                     ->with('module'),
+                'users' => static fn ($query) => $query->wherePivot('is_owner', true),
+                'subscriptions' => static fn ($query) => $query
+                    ->withoutGlobalScope('company')
+                    ->where('status', SubscriptionStatus::Paid->value),
             ]);
     }
 
@@ -143,9 +173,21 @@ class CompanyResource extends Resource
                             ->badge()
                             ->state(static fn (Company $record): string => $record->subscriptionStatusLabel())
                             ->color(static fn (Company $record): string => $record->subscriptionStatusColor()),
+                        TextEntry::make('current_plan_label')
+                            ->label('Paket Aktif')
+                            ->badge()
+                            ->color('primary')
+                            ->state(static fn (Company $record): string => app(SaasRevenueAnalyticsService::class)->resolveCompanyPlanLabel($record)),
+                        TextEntry::make('owner_display')
+                            ->label('Pemilik (Owner)')
+                            ->state(static fn (Company $record): string => static::resolveOwnerLabel($record)),
+                        TextEntry::make('lifetime_value')
+                            ->label('Total Pembayaran (LTV)')
+                            ->weight('bold')
+                            ->state(static fn (Company $record): string => static::calculateCompanyLtvFormatted($record)),
                         TextEntry::make('created_at')
-                            ->label('Created At')
-                            ->dateTime(),
+                            ->label('Tanggal Daftar')
+                            ->dateTime('d M Y H:i'),
                         TextEntry::make('active_modules_summary')
                             ->label('Modul Aktif')
                             ->badge()
@@ -164,16 +206,30 @@ class CompanyResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
+                    ->label('Perusahaan')
+                    ->description(static fn (Company $record): string => static::resolveOwnerLabel($record))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('slug')
+                    ->label('Slug')
                     ->searchable()
-                    ->copyable(),
+                    ->copyable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('current_plan')
+                    ->label('Paket Aktif')
+                    ->badge()
+                    ->color('primary')
+                    ->state(static fn (Company $record): string => app(SaasRevenueAnalyticsService::class)->resolveCompanyPlanLabel($record)),
                 TextColumn::make('subscription_status')
                     ->label('Status Langganan / Trial')
                     ->badge()
                     ->state(static fn (Company $record): string => $record->subscriptionStatusLabel())
                     ->color(static fn (Company $record): string => $record->subscriptionStatusColor()),
+                TextColumn::make('lifetime_value')
+                    ->label('Total Bayar (LTV)')
+                    ->alignEnd()
+                    ->extraCellAttributes(['class' => 'tabular-nums font-semibold'])
+                    ->state(static fn (Company $record): string => static::calculateCompanyLtvFormatted($record)),
                 TextColumn::make('active_modules')
                     ->label('Modul Aktif')
                     ->badge()
@@ -182,12 +238,13 @@ class CompanyResource extends Resource
                     ->expandableLimitedList()
                     ->placeholder('Tidak ada modul aktif'),
                 IconColumn::make('is_active')
+                    ->label('Aktif')
                     ->boolean()
                     ->sortable(),
                 TextColumn::make('created_at')
-                    ->dateTime()
-                    ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->label('Tanggal Daftar')
+                    ->dateTime('d M Y')
+                    ->sortable(),
             ])
             ->filters([
                 TernaryFilter::make('is_active')
@@ -304,6 +361,17 @@ class CompanyResource extends Resource
                     notes: isset($data['notes']) ? (string) $data['notes'] : null,
                 );
 
+                app(PlatformAuditLogService::class)->record(
+                    action: 'company.modules_updated',
+                    summary: "Mengatur modul manual untuk perusahaan {$record->name}",
+                    subject: $record,
+                    metadata: [
+                        'module_ids' => is_array($data['module_ids'] ?? null) ? $data['module_ids'] : [],
+                        'is_lifetime' => (bool) ($data['is_lifetime'] ?? false),
+                    ],
+                    actor: $actor,
+                );
+
                 Notification::make()
                     ->title('Hak akses modul diperbarui.')
                     ->body("Pengaturan modul untuk {$record->name} telah disimpan dan langsung berlaku.")
@@ -417,6 +485,19 @@ class CompanyResource extends Resource
                     notes: isset($data['notes']) ? (string) $data['notes'] : null,
                 );
 
+                app(PlatformAuditLogService::class)->record(
+                    action: 'company.bundle_applied',
+                    summary: "Menerapkan paket {$bundle->name} pada perusahaan {$company->name}",
+                    subject: $company,
+                    metadata: [
+                        'bundle_id' => $bundle->getKey(),
+                        'mode' => (string) ($data['mode'] ?? 'merge'),
+                        'activated_count' => $summary['activated_count'],
+                        'revoked_count' => $summary['revoked_count'],
+                    ],
+                    actor: $actor,
+                );
+
                 $moduleList = implode(', ', $summary['module_names']);
 
                 Notification::make()
@@ -467,6 +548,16 @@ class CompanyResource extends Resource
                     extraDays: $extraDays,
                 );
 
+                app(PlatformAuditLogService::class)->record(
+                    action: 'company.trial_extended',
+                    summary: "Memperpanjang masa trial {$record->name} selama +{$extraDays} hari",
+                    subject: $record,
+                    metadata: [
+                        'extra_days' => $extraDays,
+                    ],
+                    actor: $actor,
+                );
+
                 $record->refresh();
                 $untilLabel = $record->trial_ends_at?->format('d M Y H:i') ?? '-';
 
@@ -487,6 +578,7 @@ class CompanyResource extends Resource
     {
         return [
             CompanyModulesRelationManager::class,
+            SubscriptionInvoicesRelationManager::class,
         ];
     }
 
@@ -503,6 +595,44 @@ class CompanyResource extends Resource
             'view' => ViewCompany::route('/{record}'),
             'edit' => EditCompany::route('/{record}/edit'),
         ];
+    }
+
+    /**
+     * Resolve the display label for the primary Owner of a Company.
+     */
+    private static function resolveOwnerLabel(Company $company): string
+    {
+        $owner = $company->relationLoaded('users')
+            ? $company->users->first()
+            : $company->users()->wherePivot('is_owner', true)->first();
+
+        if (! $owner instanceof User) {
+            return '-';
+        }
+
+        return "{$owner->name} ({$owner->email})";
+    }
+
+    /**
+     * Calculate total paid SaaS subscription Lifetime Value (LTV) for a Company strictly via bcmath.
+     */
+    private static function calculateCompanyLtvFormatted(Company $company): string
+    {
+        $subscriptions = $company->relationLoaded('subscriptions')
+            ? $company->subscriptions
+            : $company->subscriptions()
+                ->withoutGlobalScope('company')
+                ->where('status', SubscriptionStatus::Paid->value)
+                ->get(['amount']);
+
+        $total = '0.0000';
+        foreach ($subscriptions as $subscription) {
+            if ($subscription instanceof SaasSubscription) {
+                $total = bcadd($total, bcadd((string) $subscription->amount, '0', 4), 4);
+            }
+        }
+
+        return app(SaasCatalogPricingService::class)->formatRupiah($total);
     }
 
     /**

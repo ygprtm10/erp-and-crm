@@ -35,6 +35,12 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="min-h-screen bg-gray-50 font-sans text-gray-900 antialiased transition-colors duration-200 dark:bg-gray-950 dark:text-gray-100">
+        <!-- Full-width slim top announcement bar for active public promo codes (scrolls naturally above sticky navbar) -->
+        <x-landing.promo-announcement-bar
+            :promos="$layout['announcementPromos'] ?? []"
+            :show-pricing-cta="! ($layout['isPricingPage'] ?? false)"
+        />
+
         <!-- Responsive Kledo-style top navigation bar -->
         <x-landing.navbar :layout="$layout" />
 

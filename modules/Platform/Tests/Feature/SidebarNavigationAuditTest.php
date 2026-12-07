@@ -237,9 +237,9 @@ class SidebarNavigationAuditTest extends TestCase
 
         $navigation = $this->extractNavigationMap(Filament::getNavigation());
 
-        $this->assertSame(['Companies'], array_keys($navigation['Tenant Management'] ?? []));
-        $this->assertSame(['Saas Bundles', 'Saas Modules'], array_keys($navigation['SaaS Catalog'] ?? []));
-        $this->assertSame(['Midtrans Platform (SaaS)'], array_keys($navigation['Pengaturan Platform'] ?? []));
+        $this->assertSame(['Paket Langganan', 'Modul Add-On', 'Kode Promo'], array_keys($navigation['Katalog & Promo'] ?? []));
+        $this->assertSame(['Riwayat Pengguna', 'Perusahaan & Tenant', 'Pembayaran & Pendapatan'], array_keys($navigation['Pelanggan & Pendapatan'] ?? []));
+        $this->assertSame(['Pengaturan Pembayaran Platform', 'Log Webhook Midtrans', 'Audit Log Admin'], array_keys($navigation['Sistem & Monitoring'] ?? []));
 
         /** Assert no legacy Wallet/Withdraw navigation item exists anywhere in backoffice. */
         $allLabels = array_merge(...array_map('array_keys', array_values($navigation)));

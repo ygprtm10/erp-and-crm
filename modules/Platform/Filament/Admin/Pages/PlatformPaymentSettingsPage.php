@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Modules\Platform\Models\PlatformPaymentSetting;
+use Modules\Platform\Services\PlatformAuditLogService;
 use Modules\Platform\Services\PlatformPaymentConfigService;
 use UnitEnum;
 
@@ -67,12 +68,17 @@ class PlatformPaymentSettingsPage extends Page
     /**
      * The navigation label shown in the Super Admin sidebar.
      */
-    protected static ?string $navigationLabel = 'Midtrans Platform (SaaS)';
+    protected static ?string $navigationLabel = 'Pengaturan Pembayaran Platform';
 
     /**
      * The navigation group in the Super Admin sidebar.
      */
-    protected static string|UnitEnum|null $navigationGroup = 'Pengaturan Platform';
+    protected static string|UnitEnum|null $navigationGroup = 'Sistem & Monitoring';
+
+    /**
+     * Sort order inside Sistem & Monitoring.
+     */
+    protected static ?int $navigationSort = 1;
 
     /**
      * The page title displayed in the header.
@@ -349,6 +355,21 @@ class PlatformPaymentSettingsPage extends Page
 
             $this->hasSavedClientKey = is_string($saved->client_key) && trim($saved->client_key) !== '';
             $this->hasSavedServerKey = is_string($saved->server_key) && trim($saved->server_key) !== '';
+
+            /** Record sanitized audit log without ever persisting server_key. */
+            app(PlatformAuditLogService::class)->record(
+                action: 'payment_settings.updated',
+                summary: 'Memperbarui pengaturan pembayaran Midtrans Platform ('.($saved->is_production ? 'Production' : 'Sandbox').')',
+                subject: $saved,
+                metadata: [
+                    'is_active' => (bool) $saved->is_active,
+                    'is_production' => (bool) $saved->is_production,
+                    'merchant_id' => $saved->merchant_id,
+                    'enabled_channels' => $saved->enabled_channels,
+                    'payment_expiry_minutes' => (int) $saved->payment_expiry_minutes,
+                ],
+                actor: $user,
+            );
 
             /** Never retain plaintext server_key inside Livewire component state after saving. */
             $this->data['server_key'] = null;

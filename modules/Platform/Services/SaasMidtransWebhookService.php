@@ -29,11 +29,12 @@ class SaasMidtransWebhookService
     private const MONEY_SCALE = 4;
 
     /**
-     * Inject Platform gateway resolver and module activation action.
+     * Inject Platform gateway resolver, module activation action, and promo code redemption service.
      */
     public function __construct(
         private readonly PaymentGatewayResolver $paymentGatewayResolver,
         private readonly ActivateCompanyModulesAction $activateCompanyModulesAction,
+        private readonly SaasPromoCodeService $promoCodeService,
     ) {}
 
     /**
@@ -198,6 +199,9 @@ class SaasMidtransWebhookService
                 }
 
                 $subscription->update($updates);
+
+                /** Release any reserved promo code quota so the company or other tenants can reuse it. */
+                $this->promoCodeService->releaseRedemption($subscription);
             }
 
             return $subscription->refresh();

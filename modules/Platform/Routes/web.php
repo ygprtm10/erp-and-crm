@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Platform\Http\Controllers\BackofficeSubscriptionExportController;
 use Modules\Platform\Http\Controllers\LandingPageController;
 use Modules\Platform\Http\Controllers\PublicBlogController;
 use Modules\Platform\Http\Controllers\PublicHelpCenterController;
@@ -54,4 +55,16 @@ Route::middleware([SetLandingLocale::class])->group(function (): void {
     Route::post('/bantuan/{categorySlug}/{articleSlug}/feedback', [PublicHelpCenterController::class, 'feedback'])
         ->middleware('throttle:15,1')
         ->name('platform.help.feedback');
+});
+
+/**
+ * Super Admin Backoffice financial report (.xlsx) and SUB-... PDF receipt download routes.
+ */
+Route::middleware(['auth'])->prefix('backoffice')->group(function (): void {
+    Route::get('/exports/subscription-revenue', [BackofficeSubscriptionExportController::class, 'exportExcel'])
+        ->name('platform.backoffice.subscriptions.export-excel');
+
+    Route::get('/subscription-invoices/{subscriptionId}/receipt-pdf', [BackofficeSubscriptionExportController::class, 'downloadReceiptPdf'])
+        ->whereNumber('subscriptionId')
+        ->name('platform.backoffice.subscriptions.receipt-pdf');
 });

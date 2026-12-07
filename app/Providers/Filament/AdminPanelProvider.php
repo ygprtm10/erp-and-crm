@@ -38,6 +38,12 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Amber,
             ])
+            ->navigationGroups([
+                'Katalog & Promo',
+                'Pelanggan & Pendapatan',
+                'Sistem & Monitoring',
+                'Website & CMS',
+            ])
             ->discoverResources(
                 in: app_path('Filament/Admin/Resources'),
                 for: 'App\\Filament\\Admin\\Resources',

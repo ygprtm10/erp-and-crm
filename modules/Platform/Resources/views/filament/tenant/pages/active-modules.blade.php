@@ -208,7 +208,16 @@
                                                     Paket {{ $plan['name'] }}
                                                 </h4>
                                                 <div class="flex flex-wrap items-center gap-1.5">
-                                                    @if ($plan['is_popular'])
+                                                    @if (! empty($plan['promo_badge']))
+                                                        <x-filament::badge color="warning" size="sm">
+                                                            {{ $plan['promo_badge'] }}
+                                                        </x-filament::badge>
+                                                    @endif
+                                                    @if (! empty($plan['badge_label']))
+                                                        <x-filament::badge color="primary" size="sm">
+                                                            {{ $plan['badge_label'] }}
+                                                        </x-filament::badge>
+                                                    @elseif ($plan['is_popular'])
                                                         <x-filament::badge color="primary" size="sm">
                                                             Paling Populer
                                                         </x-filament::badge>
@@ -226,9 +235,14 @@
                                             </p>
                                         </div>
 
-                                        <!-- Dynamic monthly vs yearly pricing block -->
+                                        <!-- Dynamic monthly vs yearly pricing block with strikethrough promo support -->
                                         <div class="border-y border-gray-100 py-4 dark:border-white/10">
                                             @if ($this->catalogBillingCycle === 'yearly')
+                                                @if (! empty($plan['has_active_yearly_promo']))
+                                                    <p class="text-xs tabular-nums text-gray-400 line-through dark:text-gray-500">
+                                                        {{ $plan['yearly_normal_formatted'] }} / tahun
+                                                    </p>
+                                                @endif
                                                 <div class="flex items-baseline gap-1.5 tabular-nums">
                                                     <span class="text-2xl font-bold tracking-tight text-gray-950 dark:text-white">
                                                         {{ $plan['yearly_price_formatted'] }}
@@ -251,6 +265,11 @@
                                                     </p>
                                                 @endif
                                             @else
+                                                @if (! empty($plan['has_active_monthly_promo']))
+                                                    <p class="text-xs tabular-nums text-gray-400 line-through dark:text-gray-500">
+                                                        {{ $plan['monthly_normal_formatted'] }} / bulan
+                                                    </p>
+                                                @endif
                                                 <div class="flex items-baseline gap-1.5 tabular-nums">
                                                     <span class="text-2xl font-bold tracking-tight text-gray-950 dark:text-white">
                                                         {{ $plan['monthly_price_formatted'] }}
@@ -270,15 +289,22 @@
                                             @endif
                                         </div>
 
-                                        <!-- Concrete feature checklist with green Heroicon checkmarks -->
-                                        <ul class="space-y-2.5 text-sm text-gray-700 dark:text-gray-300">
-                                            @foreach ($plan['features'] as $feature)
-                                                <li class="flex items-start gap-2.5">
-                                                    <x-filament::icon
-                                                        icon="heroicon-m-check-circle"
-                                                        class="mt-0.5 h-4 w-4 shrink-0 text-success-600 dark:text-success-400"
-                                                    />
-                                                    <span class="leading-snug">{{ $feature }}</span>
+                                        <!-- Concrete centralized feature checklist synchronized from Backoffice -->
+                                        <ul class="space-y-2.5 text-sm">
+                                            @foreach ($plan['feature_items'] as $featureItem)
+                                                <li class="flex items-start gap-2.5 {{ $featureItem['included'] ? 'text-gray-700 dark:text-gray-300' : 'text-gray-400 line-through dark:text-gray-500' }}">
+                                                    @if ($featureItem['included'])
+                                                        <x-filament::icon
+                                                            icon="heroicon-m-check-circle"
+                                                            class="mt-0.5 h-4 w-4 shrink-0 text-success-600 dark:text-success-400"
+                                                        />
+                                                    @else
+                                                        <x-filament::icon
+                                                            icon="heroicon-m-x-circle"
+                                                            class="mt-0.5 h-4 w-4 shrink-0 text-gray-400 dark:text-gray-600"
+                                                        />
+                                                    @endif
+                                                    <span class="leading-snug">{{ $featureItem['label'] }}</span>
                                                 </li>
                                             @endforeach
                                         </ul>
@@ -343,14 +369,28 @@
                                         <div class="space-y-1 border-t border-gray-200 pt-3 tabular-nums dark:border-white/10">
                                             <div class="flex items-baseline justify-between">
                                                 <span class="text-xs text-gray-500 dark:text-gray-400">Tarif Bulanan</span>
-                                                <span class="text-sm font-bold text-gray-950 dark:text-white">
-                                                    {{ $addon['monthly_price_formatted'] }} / bln
+                                                <span class="text-right">
+                                                    @if (! empty($addon['has_active_monthly_promo']))
+                                                        <span class="mr-1.5 text-xs text-gray-400 line-through dark:text-gray-500">
+                                                            {{ $addon['monthly_normal_formatted'] }}
+                                                        </span>
+                                                    @endif
+                                                    <span class="text-sm font-bold text-gray-950 dark:text-white">
+                                                        {{ $addon['monthly_price_formatted'] }} / bln
+                                                    </span>
                                                 </span>
                                             </div>
                                             <div class="flex items-baseline justify-between">
                                                 <span class="text-xs text-gray-500 dark:text-gray-400">Tarif Tahunan</span>
-                                                <span class="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                                                    {{ $addon['yearly_price_formatted'] }} / thn
+                                                <span class="text-right">
+                                                    @if (! empty($addon['has_active_yearly_promo']))
+                                                        <span class="mr-1.5 text-[11px] text-gray-400 line-through dark:text-gray-500">
+                                                            {{ $addon['yearly_normal_formatted'] }}
+                                                        </span>
+                                                    @endif
+                                                    <span class="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                                                        {{ $addon['yearly_price_formatted'] }} / thn
+                                                    </span>
                                                 </span>
                                             </div>
                                             @if ($addon['is_owned'])
@@ -674,6 +714,60 @@
                                     </span>
                                 </div>
 
+                                <!-- Promo code input and apply/remove controls -->
+                                <div class="space-y-2 border-t border-gray-200 pt-4 dark:border-white/10">
+                                    <label for="checkout-promo-code" class="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                                        Kode Promo (Opsional)
+                                    </label>
+                                    <div class="flex items-center gap-2">
+                                        <x-filament::input.wrapper class="flex-1">
+                                            <x-filament::input
+                                                id="checkout-promo-code"
+                                                type="text"
+                                                wire:model="promoCodeInput"
+                                                placeholder="Contoh: HEMAT20"
+                                                class="uppercase"
+                                                :disabled="$this->appliedPromoCode !== null"
+                                            />
+                                        </x-filament::input.wrapper>
+
+                                        @if ($this->appliedPromoCode !== null)
+                                            <x-filament::button
+                                                type="button"
+                                                wire:click="removePromoCode"
+                                                color="danger"
+                                                outlined
+                                                size="sm"
+                                                icon="heroicon-m-x-mark"
+                                            >
+                                                Hapus
+                                            </x-filament::button>
+                                        @else
+                                            <x-filament::button
+                                                type="button"
+                                                wire:click="applyPromoCode"
+                                                color="gray"
+                                                size="sm"
+                                                icon="heroicon-m-ticket"
+                                            >
+                                                Terapkan
+                                            </x-filament::button>
+                                        @endif
+                                    </div>
+
+                                    @if ($this->promoFeedbackError)
+                                        <p class="text-xs font-medium text-danger-600 dark:text-danger-400">
+                                            {{ $this->promoFeedbackError }}
+                                        </p>
+                                    @endif
+
+                                    @if ($this->promoFeedbackSuccess)
+                                        <p class="text-xs font-medium text-success-600 dark:text-success-400">
+                                            {{ $this->promoFeedbackSuccess }}
+                                        </p>
+                                    @endif
+                                </div>
+
                                 <!-- Price breakdown with strict tabular-nums alignment -->
                                 <div class="space-y-2.5 border-t border-gray-200 pt-4 text-sm tabular-nums dark:border-white/10">
                                     <div class="flex items-center justify-between text-gray-600 dark:text-gray-400">
@@ -683,8 +777,15 @@
 
                                     @if ($this->checkoutPreview['has_discount'])
                                         <div class="flex items-center justify-between font-medium text-success-600 dark:text-success-400">
-                                            <span>Diskon Tahunan ({{ $this->checkoutPreview['savings_percent'] }}%)</span>
+                                            <span>{{ $this->checkoutPreview['discount_label'] ?? ('Diskon Tahunan ('.$this->checkoutPreview['savings_percent'].'%)') }}</span>
                                             <span>-{{ $this->checkoutPreview['discount_formatted'] }}</span>
+                                        </div>
+                                    @endif
+
+                                    @if (! empty($this->checkoutPreview['promo_code_applied']))
+                                        <div class="flex items-center justify-between font-medium text-success-600 dark:text-success-400">
+                                            <span>{{ $this->checkoutPreview['promo_code_summary_label'] }}</span>
+                                            <span>-{{ $this->checkoutPreview['promo_code_discount_formatted'] }}</span>
                                         </div>
                                     @endif
 

@@ -24,6 +24,9 @@ final class LandingCmsCache
         'platform.cms.faqs',
         'platform.cms.blog_categories',
         'platform.cms.help_categories',
+        'platform.catalog.bundles.v1',
+        'platform.catalog.modules.v1',
+        'platform.catalog.promo_banners.v1',
     ];
 
     /**

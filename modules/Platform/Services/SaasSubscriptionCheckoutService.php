@@ -52,12 +52,14 @@ class SaasSubscriptionCheckoutService
     ];
 
     /**
-     * Inject the Platform PaymentGatewayResolver, PlatformPaymentConfigService, and webhook/sync service.
+     * Inject Platform gateway resolver, webhook sync, config, centralized catalog pricing, and promo code services.
      */
     public function __construct(
         private readonly PaymentGatewayResolver $paymentGatewayResolver,
         private readonly SaasMidtransWebhookService $webhookService,
         private readonly PlatformPaymentConfigService $configService,
+        private readonly SaasCatalogPricingService $catalogPricingService,
+        private readonly SaasPromoCodeService $promoCodeService,
     ) {}
 
     /**
@@ -91,6 +93,7 @@ class SaasSubscriptionCheckoutService
         string $itemType,
         int $itemId,
         string $billingCycle = 'monthly',
+        ?string $promoCode = null,
     ): array {
         $normalizedType = strtolower(trim($itemType));
         $normalizedCycle = strtolower(trim($billingCycle));
@@ -117,16 +120,18 @@ class SaasSubscriptionCheckoutService
                 throw new DomainException("Paket [{$bundle->name}] sedang tidak aktif.");
             }
 
-            return $this->buildBundlePreview($company, $bundle, $normalizedCycle, $cycleLabel, $durationMonths);
+            $preview = $this->buildBundlePreview($company, $bundle, $normalizedCycle, $cycleLabel, $durationMonths);
+        } else {
+            $module = SaasModule::query()->find($itemId);
+
+            if (! $module instanceof SaasModule) {
+                throw new DomainException('Modul add-on tidak ditemukan.');
+            }
+
+            $preview = $this->buildModulePreview($company, $module, $normalizedCycle, $cycleLabel, $durationMonths);
         }
 
-        $module = SaasModule::query()->find($itemId);
-
-        if (! $module instanceof SaasModule) {
-            throw new DomainException('Modul add-on tidak ditemukan.');
-        }
-
-        return $this->buildModulePreview($company, $module, $normalizedCycle, $cycleLabel, $durationMonths);
+        return $this->applyPromoCodeToPreview($company, $preview, $promoCode);
     }
 
     /**
@@ -250,6 +255,8 @@ class SaasSubscriptionCheckoutService
         int $itemId,
         string $billingCycle,
         string $paymentChannel,
+        ?string $promoCode = null,
+        ?int $userId = null,
     ): SaasSubscription {
         $diagnostics = $this->configService->getReadinessDiagnostics();
 
@@ -284,6 +291,8 @@ class SaasSubscriptionCheckoutService
                 durationMonths: $durationMonths,
                 paymentMode: MidtransPaymentMode::Snap,
                 coreChannel: $resolvedChannel,
+                promoCode: $promoCode,
+                userId: $userId,
             );
         }
 
@@ -300,6 +309,8 @@ class SaasSubscriptionCheckoutService
                 durationMonths: $durationMonths,
                 paymentMode: MidtransPaymentMode::Snap,
                 coreChannel: $resolvedChannel,
+                promoCode: $promoCode,
+                userId: $userId,
             );
         }
 
@@ -361,6 +372,9 @@ class SaasSubscriptionCheckoutService
                 'cancelled_at' => now(),
             ]);
 
+            /** Release any reserved promo code redemption so the quota immediately returns. */
+            $this->promoCodeService->releaseRedemption($locked);
+
             SaasPaymentLog::query()->create([
                 'saas_subscription_id' => $locked->getKey(),
                 'trx_order_id' => null,
@@ -408,6 +422,8 @@ class SaasSubscriptionCheckoutService
         int $durationMonths = 1,
         MidtransPaymentMode $paymentMode = MidtransPaymentMode::Snap,
         ?MidtransCoreChannel $coreChannel = null,
+        ?string $promoCode = null,
+        ?int $userId = null,
     ): SaasSubscription {
         $this->assertValidDuration($durationMonths);
 
@@ -425,15 +441,19 @@ class SaasSubscriptionCheckoutService
             ? $this->resolveModulesWithDependencies($baseModuleIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all()
             : [];
 
-        /** Use discounted annual price for 12-month bundle checkout when configured, else monthly x months. */
-        $annualPrice = bcadd((string) $bundle->annual_price, '0', self::MONEY_SCALE);
-        $monthlyPrice = bcadd((string) $bundle->monthly_price, '0', self::MONEY_SCALE);
+        $pricing = $this->catalogPricingService->resolveBundlePricing($bundle, 'id');
 
-        $totalAmount = ($durationMonths === 12 && bccomp($annualPrice, '0.0000', self::MONEY_SCALE) > 0)
-            ? $annualPrice
-            : bcmul($monthlyPrice, (string) $durationMonths, self::MONEY_SCALE);
+        if ($durationMonths === 12) {
+            $baseAmount = (string) $pricing['yearly_normal_price'];
+            $effectiveAmount = (string) $pricing['yearly_effective_price'];
+            $bundlePromoDiscount = (string) $pricing['yearly_promo_discount'];
+        } else {
+            $baseAmount = bcmul((string) $pricing['monthly_normal_price'], (string) $durationMonths, self::MONEY_SCALE);
+            $effectiveAmount = bcmul((string) $pricing['monthly_effective_price'], (string) $durationMonths, self::MONEY_SCALE);
+            $bundlePromoDiscount = bcmul((string) $pricing['monthly_promo_discount'], (string) $durationMonths, self::MONEY_SCALE);
+        }
 
-        if (bccomp($totalAmount, '0.0000', self::MONEY_SCALE) <= 0) {
+        if (bccomp($effectiveAmount, '0.0000', self::MONEY_SCALE) <= 0) {
             throw new InvalidArgumentException('Subscription bundle amount must be greater than zero.');
         }
 
@@ -441,11 +461,17 @@ class SaasSubscriptionCheckoutService
             company: $company,
             bundle: $bundle,
             moduleIds: $resolvedModuleIds,
-            totalAmount: $totalAmount,
+            totalAmount: $effectiveAmount,
             durationMonths: $durationMonths,
             itemTitle: "{$bundle->name} ({$durationMonths} Bulan)",
             paymentMode: $paymentMode,
             coreChannel: $coreChannel,
+            baseAmount: $baseAmount,
+            bundlePromoDiscount: $bundlePromoDiscount,
+            promoCode: $promoCode,
+            promoItemType: 'bundle',
+            promoItemId: (int) $bundle->getKey(),
+            userId: $userId,
         );
     }
 
@@ -458,6 +484,8 @@ class SaasSubscriptionCheckoutService
         int $durationMonths = 1,
         MidtransPaymentMode $paymentMode = MidtransPaymentMode::Snap,
         ?MidtransCoreChannel $coreChannel = null,
+        ?string $promoCode = null,
+        ?int $userId = null,
     ): SaasSubscription {
         $this->assertValidDuration($durationMonths);
 
@@ -472,18 +500,25 @@ class SaasSubscriptionCheckoutService
             return ! $company->hasActiveModule($candidate->slug);
         })->values();
 
-        $monthlyTotal = '0.0000';
+        $baseTotal = '0.0000';
+        $effectiveTotal = '0.0000';
+        $promoDiscountTotal = '0.0000';
+
         foreach ($billableModules as $billableModule) {
-            $monthlyTotal = bcadd(
-                $monthlyTotal,
-                bcadd((string) $billableModule->monthly_price, '0', self::MONEY_SCALE),
-                self::MONEY_SCALE,
-            );
+            $modPricing = $this->catalogPricingService->resolveModulePricing($billableModule, 'id');
+
+            if ($durationMonths === 12) {
+                $baseTotal = bcadd($baseTotal, (string) $modPricing['yearly_normal_price'], self::MONEY_SCALE);
+                $effectiveTotal = bcadd($effectiveTotal, (string) $modPricing['yearly_effective_price'], self::MONEY_SCALE);
+                $promoDiscountTotal = bcadd($promoDiscountTotal, (string) $modPricing['yearly_promo_discount'], self::MONEY_SCALE);
+            } else {
+                $baseTotal = bcadd($baseTotal, bcmul((string) $modPricing['monthly_normal_price'], (string) $durationMonths, self::MONEY_SCALE), self::MONEY_SCALE);
+                $effectiveTotal = bcadd($effectiveTotal, bcmul((string) $modPricing['monthly_effective_price'], (string) $durationMonths, self::MONEY_SCALE), self::MONEY_SCALE);
+                $promoDiscountTotal = bcadd($promoDiscountTotal, bcmul((string) $modPricing['monthly_promo_discount'], (string) $durationMonths, self::MONEY_SCALE), self::MONEY_SCALE);
+            }
         }
 
-        $totalAmount = bcmul($monthlyTotal, (string) $durationMonths, self::MONEY_SCALE);
-
-        if (bccomp($totalAmount, '0.0000', self::MONEY_SCALE) <= 0) {
+        if (bccomp($effectiveTotal, '0.0000', self::MONEY_SCALE) <= 0) {
             throw new InvalidArgumentException('Subscription module amount must be greater than zero.');
         }
 
@@ -501,16 +536,22 @@ class SaasSubscriptionCheckoutService
             company: $company,
             bundle: null,
             moduleIds: $billableModuleIds,
-            totalAmount: $totalAmount,
+            totalAmount: $effectiveTotal,
             durationMonths: $durationMonths,
             itemTitle: $itemTitle,
             paymentMode: $paymentMode,
             coreChannel: $coreChannel,
+            baseAmount: $baseTotal,
+            bundlePromoDiscount: $promoDiscountTotal,
+            promoCode: $promoCode,
+            promoItemType: 'module',
+            promoItemId: (int) $module->getKey(),
+            userId: $userId,
         );
     }
 
     /**
-     * Persist pending subscription, validate platform mode/channel, call Midtrans Snap or Core API, and audit log.
+     * Persist pending subscription, reserve optional promo code under lockForUpdate(), call Midtrans Snap or Core API, and audit log.
      *
      * @param  array<int, int>  $moduleIds
      */
@@ -523,6 +564,12 @@ class SaasSubscriptionCheckoutService
         string $itemTitle,
         MidtransPaymentMode $paymentMode,
         ?MidtransCoreChannel $coreChannel,
+        ?string $baseAmount = null,
+        string $bundlePromoDiscount = '0.0000',
+        ?string $promoCode = null,
+        string $promoItemType = 'bundle',
+        int $promoItemId = 0,
+        ?int $userId = null,
     ): SaasSubscription {
         return DB::transaction(function () use (
             $company,
@@ -533,11 +580,18 @@ class SaasSubscriptionCheckoutService
             $itemTitle,
             $paymentMode,
             $coreChannel,
+            $baseAmount,
+            $bundlePromoDiscount,
+            $promoCode,
+            $promoItemType,
+            $promoItemId,
+            $userId,
         ): SaasSubscription {
             $credentials = $this->paymentGatewayResolver->resolveForPlatformSubscription();
             $this->assertPaymentModeAndChannelAllowed($paymentMode, $coreChannel);
 
             $orderNumber = $this->generateUniqueOrderNumber();
+            $billingCycle = $durationMonths === 12 ? 'yearly' : 'monthly';
             $paymentChannel = $paymentMode === MidtransPaymentMode::Snap
                 ? ($coreChannel?->value ?? 'snap')
                 : $coreChannel?->value;
@@ -550,12 +604,39 @@ class SaasSubscriptionCheckoutService
                     'order_number' => $orderNumber,
                     'module_ids' => $moduleIds,
                     'amount' => $totalAmount,
+                    'base_amount' => $baseAmount ?? $totalAmount,
+                    'bundle_promo_discount' => $bundlePromoDiscount,
+                    'promo_code_discount' => '0.0000',
                     'duration_months' => $durationMonths,
-                    'billing_cycle' => $durationMonths === 12 ? 'yearly' : 'monthly',
+                    'billing_cycle' => $billingCycle,
                     'status' => SubscriptionStatus::Pending,
                     'payment_mode' => $paymentMode,
                     'payment_channel' => $paymentChannel,
                 ]);
+
+            $finalPayableAmount = $totalAmount;
+
+            if ($promoCode !== null && trim($promoCode) !== '') {
+                $reservation = $this->promoCodeService->reserveRedemption(
+                    company: $company,
+                    rawCode: $promoCode,
+                    itemType: $promoItemType,
+                    itemId: $promoItemId,
+                    billingCycle: $billingCycle,
+                    effectiveBaseAmount: $totalAmount,
+                    subscription: $subscription,
+                    userId: $userId,
+                );
+
+                $finalPayableAmount = $reservation['final_amount'];
+
+                $subscription->update([
+                    'promo_code_id' => $reservation['promo_code_id'],
+                    'promo_code_snapshot' => $reservation['code'],
+                    'promo_code_discount' => $reservation['discount_amount'],
+                    'amount' => $finalPayableAmount,
+                ]);
+            }
 
             if ($paymentMode === MidtransPaymentMode::Snap) {
                 return $this->processSnapCheckout(
@@ -564,7 +645,7 @@ class SaasSubscriptionCheckoutService
                     company: $company,
                     bundle: $bundle,
                     moduleIds: $moduleIds,
-                    totalAmount: $totalAmount,
+                    totalAmount: $finalPayableAmount,
                     itemTitle: $itemTitle,
                     snapChannel: $coreChannel,
                 );
@@ -579,7 +660,7 @@ class SaasSubscriptionCheckoutService
                 company: $company,
                 bundle: $bundle,
                 moduleIds: $moduleIds,
-                totalAmount: $totalAmount,
+                totalAmount: $finalPayableAmount,
                 itemTitle: $itemTitle,
                 coreChannel: $selectedChannel,
             );
@@ -1044,30 +1125,27 @@ class SaasSubscriptionCheckoutService
             ? $this->resolveModulesWithDependencies($baseModuleIds)
             : collect();
 
-        $includedNames = $resolvedModules->isNotEmpty()
-            ? array_values(array_unique([
-                'Fitur Inti Starter (Penjualan, Pembelian, Kontak & Staf)',
-                ...$resolvedModules->pluck('name')->map(static fn (mixed $name): string => (string) $name)->all(),
-            ]))
-            : self::STARTER_CORE_FEATURES;
-
-        $monthlyPrice = bcadd((string) $bundle->monthly_price, '0', self::MONEY_SCALE);
-        $configuredAnnualPrice = bcadd((string) $bundle->annual_price, '0', self::MONEY_SCALE);
+        $pricing = $this->catalogPricingService->resolveBundlePricing($bundle, 'id');
+        $includedNames = $pricing['feature_labels'] !== []
+            ? $pricing['feature_labels']
+            : ($resolvedModules->isNotEmpty()
+                ? $resolvedModules->pluck('name')->map(static fn (mixed $name): string => (string) $name)->values()->all()
+                : self::STARTER_CORE_FEATURES);
 
         if ($billingCycle === 'yearly') {
-            $subtotalRaw = bcmul($monthlyPrice, '12', self::MONEY_SCALE);
-            $totalRaw = bccomp($configuredAnnualPrice, '0.0000', self::MONEY_SCALE) > 0
-                ? $configuredAnnualPrice
-                : $subtotalRaw;
-            $discountRaw = bccomp($subtotalRaw, $totalRaw, self::MONEY_SCALE) > 0
-                ? bcsub($subtotalRaw, $totalRaw, self::MONEY_SCALE)
-                : '0.0000';
-            $savingsPercent = $this->calculateSavingsPercent($subtotalRaw, $discountRaw);
+            $subtotalRaw = (string) $pricing['yearly_list_price'];
+            $effectiveBaseRaw = (string) $pricing['yearly_effective_price'];
+            $bundlePromoDiscountRaw = (string) $pricing['yearly_promo_discount'];
+            $discountRaw = (string) $pricing['yearly_savings_amount'];
+            $savingsPercent = (int) $pricing['yearly_savings_percent'];
+            $hasBundlePromo = (bool) $pricing['has_active_yearly_promo'];
         } else {
-            $subtotalRaw = $monthlyPrice;
-            $totalRaw = $monthlyPrice;
-            $discountRaw = '0.0000';
-            $savingsPercent = 0;
+            $subtotalRaw = (string) $pricing['monthly_normal_price'];
+            $effectiveBaseRaw = (string) $pricing['monthly_effective_price'];
+            $bundlePromoDiscountRaw = (string) $pricing['monthly_promo_discount'];
+            $discountRaw = $bundlePromoDiscountRaw;
+            $savingsPercent = $this->calculateSavingsPercent($subtotalRaw, $discountRaw);
+            $hasBundlePromo = (bool) $pricing['has_active_monthly_promo'];
         }
 
         $targetModuleIds = $resolvedModules->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all();
@@ -1078,19 +1156,26 @@ class SaasSubscriptionCheckoutService
         return [
             'item_type' => 'bundle',
             'item_id' => (int) $bundle->getKey(),
-            'item_name' => "Paket {$bundle->name}",
-            'item_description' => $this->resolveBundleDescription($bundle->slug),
+            'item_name' => "Paket {$pricing['name']}",
+            'item_description' => (string) ($pricing['description'] ?: $this->resolveBundleDescription($bundle->slug)),
             'included_module_names' => $includedNames,
             'billing_cycle' => $billingCycle,
             'billing_cycle_label' => $cycleLabel,
             'duration_months' => $durationMonths,
             'subtotal_raw' => $subtotalRaw,
             'discount_raw' => $discountRaw,
-            'total_raw' => $totalRaw,
+            'bundle_promo_discount_raw' => $bundlePromoDiscountRaw,
+            'has_bundle_promo' => $hasBundlePromo,
+            'promo_badge' => $pricing['promo_badge'],
+            'effective_base_raw' => $effectiveBaseRaw,
+            'total_raw' => $effectiveBaseRaw,
             'subtotal_formatted' => $this->formatRupiah($subtotalRaw),
             'discount_formatted' => $discountFormatted,
+            'discount_label' => $billingCycle === 'yearly'
+                ? "Diskon Tahunan ({$savingsPercent}%)"
+                : ($pricing['promo_badge'] ? "Promo {$pricing['promo_badge']}" : 'Diskon Promo Paket'),
             'has_discount' => $hasDiscount,
-            'total_formatted' => $this->formatRupiah($totalRaw),
+            'total_formatted' => $this->formatRupiah($effectiveBaseRaw),
             'savings_percent' => $savingsPercent,
             'savings_badge' => $hasDiscount && $savingsPercent > 0
                 ? "Hemat {$savingsPercent}% ({$discountFormatted})"
@@ -1104,28 +1189,7 @@ class SaasSubscriptionCheckoutService
     /**
      * Build a pure bcmath checkout preview array for an individual add-on SaaS module.
      *
-     * @return array{
-     *     item_type: string,
-     *     item_id: int,
-     *     item_name: string,
-     *     item_description: string,
-     *     included_module_names: list<string>,
-     *     billing_cycle: string,
-     *     billing_cycle_label: string,
-     *     duration_months: int,
-     *     subtotal_raw: string,
-     *     discount_raw: string,
-     *     total_raw: string,
-     *     subtotal_formatted: string,
-     *     discount_formatted: string,
-     *     has_discount: bool,
-     *     total_formatted: string,
-     *     savings_percent: int,
-     *     savings_badge: string|null,
-     *     effective_from_formatted: string,
-     *     effective_until_formatted: string,
-     *     effective_period_text: string
-     * }
+     * @return array<string, mixed>
      */
     private function buildModulePreview(
         Company $company,
@@ -1144,18 +1208,32 @@ class SaasSubscriptionCheckoutService
             return ! $company->hasActiveModule($candidate->slug);
         })->values();
 
-        $monthlyTotal = '0.0000';
+        $subtotalRaw = '0.0000';
+        $effectiveBaseRaw = '0.0000';
+        $bundlePromoDiscountRaw = '0.0000';
+
         foreach ($billableModules as $billableModule) {
-            $monthlyTotal = bcadd(
-                $monthlyTotal,
-                bcadd((string) $billableModule->monthly_price, '0', self::MONEY_SCALE),
-                self::MONEY_SCALE,
-            );
+            $modPricing = $this->catalogPricingService->resolveModulePricing($billableModule, 'id');
+
+            if ($billingCycle === 'yearly') {
+                $subtotalRaw = bcadd($subtotalRaw, (string) $modPricing['yearly_list_price'], self::MONEY_SCALE);
+                $effectiveBaseRaw = bcadd($effectiveBaseRaw, (string) $modPricing['yearly_effective_price'], self::MONEY_SCALE);
+                $bundlePromoDiscountRaw = bcadd($bundlePromoDiscountRaw, (string) $modPricing['yearly_promo_discount'], self::MONEY_SCALE);
+            } else {
+                $subtotalRaw = bcadd($subtotalRaw, (string) $modPricing['monthly_normal_price'], self::MONEY_SCALE);
+                $effectiveBaseRaw = bcadd($effectiveBaseRaw, (string) $modPricing['monthly_effective_price'], self::MONEY_SCALE);
+                $bundlePromoDiscountRaw = bcadd($bundlePromoDiscountRaw, (string) $modPricing['monthly_promo_discount'], self::MONEY_SCALE);
+            }
         }
 
-        $subtotalRaw = bcmul($monthlyTotal, (string) $durationMonths, self::MONEY_SCALE);
-        $discountRaw = '0.0000';
-        $totalRaw = $subtotalRaw;
+        $discountRaw = bccomp($subtotalRaw, $effectiveBaseRaw, self::MONEY_SCALE) > 0
+            ? bcsub($subtotalRaw, $effectiveBaseRaw, self::MONEY_SCALE)
+            : '0.0000';
+        $savingsPercent = $this->calculateSavingsPercent($subtotalRaw, $discountRaw);
+        $hasDiscount = bccomp($discountRaw, '0.0000', self::MONEY_SCALE) > 0;
+        $discountFormatted = $this->formatRupiah($discountRaw);
+
+        $targetPricing = $this->catalogPricingService->resolveModulePricing($module, 'id');
 
         $includedNames = $billableModules
             ->pluck('name')
@@ -1174,25 +1252,80 @@ class SaasSubscriptionCheckoutService
         return [
             'item_type' => 'module',
             'item_id' => (int) $module->getKey(),
-            'item_name' => $module->name,
-            'item_description' => $this->resolveModuleDescription($module->slug),
+            'item_name' => (string) $targetPricing['name'],
+            'item_description' => (string) ($targetPricing['description'] ?: $this->resolveModuleDescription($module->slug)),
             'included_module_names' => $includedNames,
             'billing_cycle' => $billingCycle,
             'billing_cycle_label' => $cycleLabel,
             'duration_months' => $durationMonths,
             'subtotal_raw' => $subtotalRaw,
             'discount_raw' => $discountRaw,
-            'total_raw' => $totalRaw,
+            'bundle_promo_discount_raw' => $bundlePromoDiscountRaw,
+            'has_bundle_promo' => bccomp($bundlePromoDiscountRaw, '0.0000', self::MONEY_SCALE) > 0,
+            'promo_badge' => null,
+            'effective_base_raw' => $effectiveBaseRaw,
+            'total_raw' => $effectiveBaseRaw,
             'subtotal_formatted' => $this->formatRupiah($subtotalRaw),
-            'discount_formatted' => $this->formatRupiah($discountRaw),
-            'has_discount' => false,
-            'total_formatted' => $this->formatRupiah($totalRaw),
-            'savings_percent' => 0,
-            'savings_badge' => null,
+            'discount_formatted' => $discountFormatted,
+            'discount_label' => $billingCycle === 'yearly' ? "Diskon Tahunan ({$savingsPercent}%)" : 'Diskon Promo Modul',
+            'has_discount' => $hasDiscount,
+            'total_formatted' => $this->formatRupiah($effectiveBaseRaw),
+            'savings_percent' => $savingsPercent,
+            'savings_badge' => $hasDiscount && $savingsPercent > 0 ? "Hemat {$savingsPercent}% ({$discountFormatted})" : null,
             'effective_from_formatted' => $effectiveFrom,
             'effective_until_formatted' => $effectiveUntil,
             'effective_period_text' => $periodText,
         ];
+    }
+
+    /**
+     * Evaluate and merge optional promo code deduction fields into a checkout preview payload.
+     *
+     * @param  array<string, mixed>  $preview
+     * @return array<string, mixed>
+     */
+    private function applyPromoCodeToPreview(Company $company, array $preview, ?string $promoCode): array
+    {
+        $defaults = [
+            'promo_code_applied' => false,
+            'promo_code' => null,
+            'promo_code_name' => null,
+            'promo_code_summary_label' => null,
+            'promo_code_discount_raw' => '0.0000',
+            'promo_code_discount_formatted' => $this->formatRupiah('0.0000'),
+            'promo_code_error' => null,
+        ];
+
+        if ($promoCode === null || trim($promoCode) === '') {
+            return array_merge($preview, $defaults);
+        }
+
+        $evaluation = $this->promoCodeService->validateAndCalculate(
+            company: $company,
+            rawCode: $promoCode,
+            itemType: (string) $preview['item_type'],
+            itemId: (int) $preview['item_id'],
+            billingCycle: (string) $preview['billing_cycle'],
+            effectiveBaseAmount: (string) $preview['effective_base_raw'],
+        );
+
+        if (! $evaluation['valid']) {
+            return array_merge($preview, $defaults, [
+                'promo_code_error' => $evaluation['error'],
+            ]);
+        }
+
+        return array_merge($preview, [
+            'promo_code_applied' => true,
+            'promo_code' => $evaluation['code'],
+            'promo_code_name' => $evaluation['name'],
+            'promo_code_summary_label' => $evaluation['summary_label'],
+            'promo_code_discount_raw' => $evaluation['discount_amount'],
+            'promo_code_discount_formatted' => $evaluation['discount_formatted'],
+            'promo_code_error' => null,
+            'total_raw' => $evaluation['final_amount'],
+            'total_formatted' => $evaluation['final_formatted'],
+        ]);
     }
 
     /**

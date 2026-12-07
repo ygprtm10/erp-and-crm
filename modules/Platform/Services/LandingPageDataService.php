@@ -35,6 +35,21 @@ class LandingPageDataService
     private const CACHE_TTL_SECONDS = 3600;
 
     /**
+     * Optional injected catalog pricing service (resolved lazily when constructed directly in unit tests).
+     */
+    public function __construct(
+        private readonly ?SaasCatalogPricingService $catalogPricingService = null,
+    ) {}
+
+    /**
+     * Resolve the single-source-of-truth SaaS catalog pricing service.
+     */
+    private function catalogPricing(): SaasCatalogPricingService
+    {
+        return $this->catalogPricingService ?? app(SaasCatalogPricingService::class);
+    }
+
+    /**
      * Return shared layout data for navbar, language switcher, footer, contact info, and default SEO.
      *
      * @return array<string, mixed>
@@ -80,8 +95,37 @@ class LandingPageDataService
                 'id' => route('platform.locale.switch', ['locale' => 'id']),
                 'en' => route('platform.locale.switch', ['locale' => 'en']),
             ],
+            'announcementPromos' => $this->buildAnnouncementPromos($lang),
+            'isPricingPage' => request()->routeIs('platform.pricing'),
             'currentYear' => (string) now()->year,
         ];
+    }
+
+    /**
+     * Build pre-formatted top announcement bar promo entries for all public website pages (zero PHP in Blade).
+     *
+     * @return list<array{
+     *     code: string,
+     *     headline: string,
+     *     valid_until_text: string|null,
+     *     cta_url: string
+     * }>
+     */
+    private function buildAnnouncementPromos(string $lang): array
+    {
+        $pricingUrl = route('platform.pricing');
+
+        return array_map(
+            static fn (array $banner): array => [
+                'code' => (string) $banner['code'],
+                'headline' => (string) ($banner['headline'] ?? $banner['description'] ?? $banner['name']),
+                'valid_until_text' => isset($banner['valid_until_text']) && is_string($banner['valid_until_text']) && $banner['valid_until_text'] !== ''
+                    ? $banner['valid_until_text']
+                    : null,
+                'cta_url' => $pricingUrl,
+            ],
+            $this->catalogPricing()->getPublicPromoBanners($lang),
+        );
     }
 
     /**
@@ -94,6 +138,16 @@ class LandingPageDataService
         $lang = $this->normalizeLocale($locale);
         $settings = $this->resolveSettings();
         $media = $this->getMediaSlotsMap($lang);
+
+        $bundles = $this->getPricingBundles($lang);
+        $maxYearlySavingsPercent = 0;
+
+        foreach ($bundles as $bundle) {
+            $savingsPercent = (int) ($bundle['yearly_savings_percent'] ?? 0);
+            if ($savingsPercent > $maxYearlySavingsPercent) {
+                $maxYearlySavingsPercent = $savingsPercent;
+            }
+        }
 
         return [
             'hero' => [
@@ -120,8 +174,9 @@ class LandingPageDataService
             'advantages' => $this->buildLandingAdvantages($lang),
             'onboardingSteps' => $this->buildOnboardingSteps($lang),
             'showcaseTabs' => $this->buildFeatureShowcaseTabs($lang, $media),
-            'bundles' => $this->getPricingBundles($lang),
+            'bundles' => $bundles,
             'modules' => $this->getPricingModules($lang),
+            'maxYearlySavingsPercent' => $maxYearlySavingsPercent,
             'testimonials' => $this->getTestimonials($lang, featuredOnly: true),
             'latestPosts' => $this->getLatestBlogPosts($lang, 3),
             'faqs' => $this->getFaqs($lang, 'landing'),
@@ -200,11 +255,21 @@ class LandingPageDataService
     public function getPricingPageData(string $locale): array
     {
         $lang = $this->normalizeLocale($locale);
+        $bundles = $this->getPricingBundles($lang);
+        $maxYearlySavingsPercent = 0;
+
+        foreach ($bundles as $bundle) {
+            $savingsPercent = (int) ($bundle['yearly_savings_percent'] ?? 0);
+            if ($savingsPercent > $maxYearlySavingsPercent) {
+                $maxYearlySavingsPercent = $savingsPercent;
+            }
+        }
 
         return [
-            'bundles' => $this->getPricingBundles($lang),
+            'bundles' => $bundles,
             'modules' => $this->getPricingModules($lang),
-            'matrixRows' => $this->buildPricingMatrixRows($lang),
+            'maxYearlySavingsPercent' => $maxYearlySavingsPercent,
+            'matrix' => $this->catalogPricing()->buildComparisonMatrixFromBundles($bundles),
             'faqs' => $this->getFaqs($lang, 'pricing'),
         ];
     }
@@ -1003,85 +1068,42 @@ class LandingPageDataService
     }
 
     /**
-     * Load dynamic SaaS bundles (Starter, Pro, Elite) with bcmath 35% annual discount computation.
+     * Load dynamic SaaS bundles directly from the single-source-of-truth SaasCatalogPricingService.
      *
      * @return list<array<string, mixed>>
      */
     private function getPricingBundles(string $lang): array
     {
-        if (! Schema::hasTable('saas_bundles')) {
-            return [];
-        }
-
-        $moduleNamesById = Schema::hasTable('saas_modules')
-            ? SaasModule::query()->pluck('name', 'id')
-            : collect();
-
-        $descriptions = [
-            'starter' => $lang === 'en'
-                ? 'Ideal for solo entrepreneurs & service businesses starting structured invoicing.'
-                : 'Cocok untuk usaha rintisan & jasa yang mulai menata penagihan dan biaya.',
-            'pro' => $lang === 'en'
-                ? 'Complete accounting, multi-warehouse inventory, purchasing, and divisional P&L.'
-                : 'Lengkap dengan akuntansi double-entry, stok multi-gudang, pembelian, dan Laba Rugi divisi.',
-            'elite' => $lang === 'en'
-                ? 'Full business suite including dedicated full-screen POS cashier & shift management.'
-                : 'Solusi terlengkap termasuk aplikasi Kasir POS layar penuh, shift kasir, dan seluruh modul.',
-        ];
-
-        return SaasBundle::query()
-            ->where('is_active', true)
-            ->orderBy('monthly_price')
-            ->get()
-            ->map(function (SaasBundle $bundle) use ($moduleNamesById, $lang, $descriptions): array {
-                $moduleIds = is_array($bundle->module_ids) ? $bundle->module_ids : [];
-                $includedModules = array_values(array_filter(array_map(
-                    static fn (mixed $id): ?string => $moduleNamesById->get((int) $id),
-                    $moduleIds,
-                )));
-
-                $pricing = $this->calculateAnnualDiscountPricing((string) $bundle->monthly_price);
-
-                return [
-                    'slug' => $bundle->slug,
-                    'name' => $bundle->name,
-                    'description' => $descriptions[$bundle->slug] ?? ($lang === 'en' ? 'Flexible multi-tenant business bundle.' : 'Paket bisnis multi-tenant fleksibel.'),
-                    'is_popular' => $bundle->slug === 'pro',
-                    'is_featured' => $bundle->slug === 'elite',
-                    'formatted_monthly_price' => $this->formatRupiah($pricing['monthly_price'], $lang),
-                    'formatted_annual_monthly_price' => $this->formatRupiah($pricing['annual_monthly_price'], $lang),
-                    'formatted_annual_total_price' => $this->formatRupiah($pricing['annual_total_price'], $lang),
-                    'formatted_annual_savings' => $this->formatRupiah($pricing['annual_savings'], $lang),
-                    'included_modules' => $includedModules,
-                ];
-            })
-            ->values()
-            ->all();
+        return array_map(
+            static function (array $bundle): array {
+                return array_merge($bundle, [
+                    'is_featured' => (bool) ($bundle['is_popular'] ?? false),
+                    'formatted_monthly_price' => (string) $bundle['monthly_effective_formatted'],
+                    'formatted_annual_monthly_price' => (string) $bundle['yearly_monthly_equivalent_formatted'],
+                    'formatted_annual_total_price' => (string) $bundle['yearly_effective_formatted'],
+                    'formatted_annual_savings' => (string) $bundle['yearly_savings_formatted'],
+                    'included_modules' => $bundle['modules'],
+                ]);
+            },
+            $this->catalogPricing()->getActiveBundles($lang, forLandingOnly: true),
+        );
     }
 
     /**
-     * Load dynamic add-on modules from saas_modules using strict bcmath currency formatting.
+     * Load dynamic add-on modules directly from the single-source-of-truth SaasCatalogPricingService.
      *
      * @return list<array<string, mixed>>
      */
     private function getPricingModules(string $lang): array
     {
-        if (! Schema::hasTable('saas_modules')) {
-            return [];
-        }
-
-        return SaasModule::query()
-            ->orderBy('monthly_price')
-            ->orderBy('name')
-            ->get()
-            ->map(fn (SaasModule $module): array => [
-                'slug' => $module->slug,
-                'name' => $module->name,
-                'formatted_monthly_price' => $this->formatRupiah((string) $module->monthly_price, $lang),
-                'badge_label' => $lang === 'en' ? 'Modular Add-On' : 'Modul Add-On',
-            ])
-            ->values()
-            ->all();
+        return array_map(
+            static function (array $module): array {
+                return array_merge($module, [
+                    'formatted_monthly_price' => (string) $module['monthly_effective_formatted'],
+                ]);
+            },
+            $this->catalogPricing()->getActiveModules($lang, forLandingOnly: true),
+        );
     }
 
     /**

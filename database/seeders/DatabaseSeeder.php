@@ -7,9 +7,11 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Modules\Accounting\Database\Seeders\AccountingDemoSeeder;
 use Modules\Core\Database\Seeders\CoreDemoSeeder;
+use Modules\Platform\Database\Seeders\DemoSubscriptionHistorySeeder;
 use Modules\Platform\Database\Seeders\LandingCmsSeeder;
 use Modules\Platform\Database\Seeders\SaasBundleSeeder;
 use Modules\Platform\Database\Seeders\SaasModuleSeeder;
+use Modules\Platform\Database\Seeders\SaasPromoCodeSeeder;
 use Modules\Platform\Database\Seeders\SuperAdminSeeder;
 use Modules\Platform\Database\Seeders\TenantDemoSeeder;
 use Modules\Transaction\Database\Seeders\TransactionDemoSeeder;
@@ -29,6 +31,7 @@ class DatabaseSeeder extends Seeder
             SuperAdminSeeder::class,
             SaasModuleSeeder::class,
             SaasBundleSeeder::class,
+            SaasPromoCodeSeeder::class,
             LandingCmsSeeder::class,
         ]);
 
@@ -42,14 +45,17 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
-        /** Seed local-only SaaS owner Midtrans credentials strictly in the local environment when present. */
-        if (
-            app()->environment('local')
-            && class_exists(\Modules\Platform\Database\Seeders\LocalPlatformMidtransSeeder::class)
-        ) {
+        /** Seed local-only historical subscription revenue and SaaS owner Midtrans credentials strictly in local environment. */
+        if (app()->environment('local')) {
             $this->call([
-                \Modules\Platform\Database\Seeders\LocalPlatformMidtransSeeder::class,
+                DemoSubscriptionHistorySeeder::class,
             ]);
+
+            if (class_exists(\Modules\Platform\Database\Seeders\LocalPlatformMidtransSeeder::class)) {
+                $this->call([
+                    \Modules\Platform\Database\Seeders\LocalPlatformMidtransSeeder::class,
+                ]);
+            }
         }
     }
 }

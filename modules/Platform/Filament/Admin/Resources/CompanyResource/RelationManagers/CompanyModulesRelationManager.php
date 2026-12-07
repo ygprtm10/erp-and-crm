@@ -25,6 +25,7 @@ use Modules\Platform\Filament\Admin\Resources\CompanyResource;
 use Modules\Platform\Models\CompanyModule;
 use Modules\Platform\Models\SaasModule;
 use Modules\Platform\Services\CompanyModuleManagementService;
+use Modules\Platform\Services\PlatformAuditLogService;
 
 /**
  * Manages individual SaaS module entitlements, expirations, and revocations for a Company in /backoffice.
@@ -138,6 +139,14 @@ class CompanyModulesRelationManager extends RelationManager
                             notes: isset($data['notes']) ? (string) $data['notes'] : null,
                         );
 
+                        app(PlatformAuditLogService::class)->record(
+                            action: 'company.modules_updated',
+                            summary: "Mengaktifkan modul {$module->name} untuk perusahaan {$company->name}",
+                            subject: $company,
+                            metadata: ['module_slug' => $module->slug, 'is_active' => true],
+                            actor: $actor,
+                        );
+
                         Notification::make()
                             ->title("Modul {$module->name} diaktifkan.")
                             ->success()
@@ -205,6 +214,14 @@ class CompanyModulesRelationManager extends RelationManager
                             notes: isset($data['notes']) ? (string) $data['notes'] : null,
                         );
 
+                        app(PlatformAuditLogService::class)->record(
+                            action: 'company.modules_updated',
+                            summary: "Memperbarui akses modul {$module->name} untuk perusahaan {$company->name}",
+                            subject: $company,
+                            metadata: ['module_slug' => $module->slug, 'is_active' => $isActive],
+                            actor: $actor,
+                        );
+
                         Notification::make()
                             ->title("Masa aktif {$module->name} diperbarui.")
                             ->success()
@@ -237,6 +254,14 @@ class CompanyModulesRelationManager extends RelationManager
                             expiresAt: null,
                             actor: $actor,
                             notes: 'Dicabut manual dari panel /backoffice',
+                        );
+
+                        app(PlatformAuditLogService::class)->record(
+                            action: 'company.modules_updated',
+                            summary: "Mencabut modul {$module->name} dari perusahaan {$company->name}",
+                            subject: $company,
+                            metadata: ['module_slug' => $module->slug, 'is_active' => false],
+                            actor: $actor,
                         );
 
                         Notification::make()

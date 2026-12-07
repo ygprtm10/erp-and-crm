@@ -23,22 +23,11 @@ class TenantModuleCatalogService
     private const MONEY_SCALE = 4;
 
     /**
-     * Core Starter features shown on Starter plan and inherited by higher-tier plans.
-     *
-     * @var list<string>
-     */
-    private const STARTER_CORE_FEATURES = [
-        'Penjualan, Penawaran & Link Pembayaran /pay',
-        'Pembelian & Manajemen Utang',
-        'Master Kontak & Katalog Produk',
-        'Manajemen Staf & Hak Akses (RBAC)',
-    ];
-
-    /**
-     * Inject PaymentGatewayResolver for tenant-local timezone formatting.
+     * Inject PaymentGatewayResolver and the single-source-of-truth SaasCatalogPricingService.
      */
     public function __construct(
         private readonly PaymentGatewayResolver $paymentGatewayResolver,
+        private readonly SaasCatalogPricingService $catalogPricingService,
     ) {}
     /**
      * Build pre-formatted owned modules, available add-ons, active bundles, and subscription history for the company.
@@ -350,68 +339,61 @@ class TenantModuleCatalogService
         [$heroStatusLabel, $heroStatusColor] = $this->resolveHeroStatusBadge($company, $hasActivePaid, $isOnActiveTrial, $hasExpiredTrial);
         $expirySummary = $this->resolveHeroExpirySummary($company, $activeOwnedRecords, $hasActivePaid, $isOnActiveTrial, $hasExpiredTrial, $timezone);
 
-        $activeBundles = SaasBundle::query()
-            ->where('is_active', true)
-            ->orderBy('monthly_price')
-            ->get();
+        $catalogBundles = $this->catalogPricingService->getActiveBundles('id', forLandingOnly: false);
+        $catalogModules = $this->catalogPricingService->getActiveModules('id', forLandingOnly: false);
 
         $maxSavingsPercent = 0;
         $plans = [];
 
-        foreach ($activeBundles as $bundle) {
-            $monthlyRaw = bcadd((string) $bundle->monthly_price, '0', self::MONEY_SCALE);
-            $annualRaw = bcadd((string) $bundle->annual_price, '0', self::MONEY_SCALE);
-            $normalYearlyRaw = bcmul($monthlyRaw, '12', self::MONEY_SCALE);
-            $effectiveYearlyRaw = bccomp($annualRaw, '0.0000', self::MONEY_SCALE) > 0 ? $annualRaw : $normalYearlyRaw;
-            $yearlyDiscountRaw = bccomp($normalYearlyRaw, $effectiveYearlyRaw, self::MONEY_SCALE) > 0
-                ? bcsub($normalYearlyRaw, $effectiveYearlyRaw, self::MONEY_SCALE)
-                : '0.0000';
-            $savingsPercent = $this->calculateSavingsPercent($normalYearlyRaw, $yearlyDiscountRaw);
+        foreach ($catalogBundles as $bundle) {
+            $savingsPercent = (int) ($bundle['yearly_savings_percent'] ?? 0);
 
             if ($savingsPercent > $maxSavingsPercent) {
                 $maxSavingsPercent = $savingsPercent;
             }
 
-            $yearlyMonthlyEquivalentRaw = bcdiv($effectiveYearlyRaw, '12', self::MONEY_SCALE);
-            $isFreeMonthly = bccomp($monthlyRaw, '0.0000', self::MONEY_SCALE) <= 0;
-            $isFreeYearly = bccomp($effectiveYearlyRaw, '0.0000', self::MONEY_SCALE) <= 0;
-            $isCurrent = $currentPlanSlug === $bundle->slug && ! $isOnActiveTrial;
-            $isPopular = $bundle->slug === 'pro';
+            $slug = (string) $bundle['slug'];
+            $name = (string) $bundle['name'];
+            $isFreeMonthly = (bool) $bundle['is_free_monthly'];
+            $isFreeYearly = (bool) $bundle['is_free_yearly'];
+            $isCurrent = $currentPlanSlug === $slug && ! $isOnActiveTrial;
+            $isPopular = (bool) ($bundle['is_popular'] ?? false);
 
-            $bundleModuleIds = is_array($bundle->module_ids) ? $bundle->module_ids : [];
-            $bundleModuleNames = array_values(array_filter(array_map(
-                static fn (mixed $id): ?string => $moduleNamesById->get((int) $id),
-                $bundleModuleIds,
-            )));
-
-            $features = $this->buildPlanFeatureChecklist($bundle->slug, $bundleModuleNames);
-            [$ctaLabel, $ctaDisabled, $ctaColor] = $this->resolvePlanCta($bundle->slug, $bundle->name, $currentPlanSlug, $isOnActiveTrial, $isFreeMonthly);
+            [$ctaLabel, $ctaDisabled, $ctaColor] = $this->resolvePlanCta($slug, $name, $currentPlanSlug, $isOnActiveTrial, $isFreeMonthly);
 
             $plans[] = [
-                'id' => (int) $bundle->getKey(),
-                'slug' => $bundle->slug,
-                'name' => $bundle->name,
-                'description' => $this->resolveBundleDescription($bundle->slug),
+                'id' => (int) $bundle['id'],
+                'slug' => $slug,
+                'name' => $name,
+                'description' => (string) ($bundle['description'] ?? ''),
                 'is_popular' => $isPopular,
+                'badge_label' => $bundle['badge_label'] ?? null,
+                'promo_badge' => $bundle['promo_badge'] ?? null,
                 'is_current' => $isCurrent,
                 'is_free_monthly' => $isFreeMonthly,
                 'is_free_yearly' => $isFreeYearly,
-                'monthly_price_formatted' => $isFreeMonthly ? 'Gratis' : $this->formatRupiah($monthlyRaw),
-                'yearly_price_formatted' => $isFreeYearly ? 'Gratis' : $this->formatRupiah($effectiveYearlyRaw),
-                'yearly_monthly_equivalent_formatted' => $this->formatRupiah($yearlyMonthlyEquivalentRaw),
-                'yearly_discount_formatted' => $this->formatRupiah($yearlyDiscountRaw),
+                'has_active_monthly_promo' => (bool) ($bundle['has_active_monthly_promo'] ?? false),
+                'has_active_yearly_promo' => (bool) ($bundle['has_active_yearly_promo'] ?? false),
+                'monthly_normal_formatted' => (string) $bundle['monthly_normal_formatted'],
+                'monthly_price_formatted' => (string) $bundle['monthly_effective_formatted'],
+                'yearly_normal_formatted' => (string) $bundle['yearly_normal_formatted'],
+                'yearly_price_formatted' => (string) $bundle['yearly_effective_formatted'],
+                'yearly_monthly_equivalent_formatted' => (string) $bundle['yearly_monthly_equivalent_formatted'],
+                'yearly_discount_formatted' => (string) $bundle['yearly_savings_formatted'],
                 'yearly_savings_percent' => $savingsPercent,
-                'has_yearly_discount' => bccomp($yearlyDiscountRaw, '0.0000', self::MONEY_SCALE) > 0,
-                'features' => $features,
+                'has_yearly_discount' => (bool) ($bundle['has_yearly_discount'] ?? false),
+                'features' => $bundle['feature_labels'],
+                'feature_items' => $bundle['features'],
                 'cta_label' => $ctaLabel,
                 'cta_disabled' => $ctaDisabled,
                 'cta_color' => $ctaColor,
             ];
         }
 
-        $addonModules = $allModules->map(function (SaasModule $module) use ($ownedByModuleId, $moduleNamesBySlug, $timezone): array {
+        $addonModules = array_map(function (array $module) use ($ownedByModuleId, $timezone): array {
+            $moduleId = (int) $module['id'];
             /** @var CompanyModule|null $entitlement */
-            $entitlement = $ownedByModuleId->get($module->getKey());
+            $entitlement = $ownedByModuleId->get($moduleId);
             $isOwned = $entitlement instanceof CompanyModule;
             $isExpired = $entitlement instanceof CompanyModule
                 && ($entitlement->status === CompanyModuleStatus::Expired || ($entitlement->expires_at !== null && $entitlement->expires_at->isPast()));
@@ -436,19 +418,12 @@ class TenantModuleCatalogService
                 $statusColor = 'gray';
             }
 
-            $monthlyRaw = bcadd((string) $module->monthly_price, '0', self::MONEY_SCALE);
-            $yearlyRaw = bcmul($monthlyRaw, '12', self::MONEY_SCALE);
-
-            $requiredSlugs = is_array($module->required_modules) ? $module->required_modules : [];
-            $requiredNames = array_map(
-                static fn (string $slug): string => (string) ($moduleNamesBySlug->get($slug) ?? $slug),
-                $requiredSlugs,
-            );
+            $requiredNames = is_array($module['required_module_names'] ?? null) ? $module['required_module_names'] : [];
 
             return [
-                'module_id' => (int) $module->getKey(),
-                'name' => $module->name,
-                'description' => $this->resolveModuleDescription($module->slug),
+                'module_id' => $moduleId,
+                'name' => (string) $module['name'],
+                'description' => (string) ($module['description'] ?? ''),
                 'is_owned' => $isOwned,
                 'is_active' => $isCurrentlyActive,
                 'is_trial' => $isTrial,
@@ -456,13 +431,17 @@ class TenantModuleCatalogService
                 'status_label' => $statusLabel,
                 'status_color' => $statusColor,
                 'expires_at_label' => $isOwned ? $expiresFormatted : '-',
-                'monthly_price_formatted' => $this->formatRupiah($monthlyRaw),
-                'yearly_price_formatted' => $this->formatRupiah($yearlyRaw),
+                'has_active_monthly_promo' => (bool) ($module['has_active_monthly_promo'] ?? false),
+                'has_active_yearly_promo' => (bool) ($module['has_active_yearly_promo'] ?? false),
+                'monthly_normal_formatted' => (string) $module['monthly_normal_formatted'],
+                'monthly_price_formatted' => (string) $module['monthly_effective_formatted'],
+                'yearly_normal_formatted' => (string) $module['yearly_normal_formatted'],
+                'yearly_price_formatted' => (string) $module['yearly_effective_formatted'],
                 'prerequisite_text' => $requiredNames !== [] ? 'Membutuhkan: '.implode(', ', $requiredNames) : null,
                 'cta_label' => $isCurrentlyActive ? 'Perpanjang Modul' : 'Aktifkan Modul',
                 'cta_color' => $isCurrentlyActive ? 'gray' : 'primary',
             ];
-        })->values()->all();
+        }, $catalogModules);
 
         $subscriptionRows = SaasSubscription::query()
             ->withoutGlobalScope('company')
@@ -525,7 +504,7 @@ class TenantModuleCatalogService
             ];
         })->values()->all();
 
-        $recommendedBundleId = $this->resolveRecommendedUpgradeBundleId($activeBundles, $currentPlanSlug);
+        $recommendedBundleId = $this->resolveRecommendedUpgradeBundleIdFromCatalog($catalogBundles, $currentPlanSlug);
 
         return [
             'hero' => [
@@ -817,50 +796,36 @@ class TenantModuleCatalogService
     }
 
     /**
-     * Resolve the default target bundle ID for the hero Upgrade / Perpanjang quick CTA button.
+     * Resolve the default target bundle ID for the hero Upgrade / Perpanjang quick CTA button from catalog arrays.
      *
-     * @param  \Illuminate\Support\Collection<int, SaasBundle>  $activeBundles
+     * @param  list<array<string, mixed>>  $catalogBundles
      */
-    private function resolveRecommendedUpgradeBundleId(\Illuminate\Support\Collection $activeBundles, string $currentPlanSlug): ?int
+    private function resolveRecommendedUpgradeBundleIdFromCatalog(array $catalogBundles, string $currentPlanSlug): ?int
     {
+        if ($catalogBundles === []) {
+            return null;
+        }
+
         $preferredSlug = match ($currentPlanSlug) {
-            'pro' => 'elite',
-            'elite' => 'elite',
+            'pro', 'elite' => 'elite',
             default => 'pro',
         };
 
-        /** @var SaasBundle|null $preferred */
-        $preferred = $activeBundles->firstWhere('slug', $preferredSlug)
-            ?? $activeBundles->firstWhere('slug', 'pro')
-            ?? $activeBundles->last();
+        foreach ($catalogBundles as $bundle) {
+            if (($bundle['slug'] ?? '') === $preferredSlug) {
+                return (int) $bundle['id'];
+            }
+        }
 
-        return $preferred instanceof SaasBundle ? (int) $preferred->getKey() : null;
-    }
+        foreach ($catalogBundles as $bundle) {
+            if (($bundle['slug'] ?? '') === 'pro') {
+                return (int) $bundle['id'];
+            }
+        }
 
-    /**
-     * Resolve a concise Indonesian description for a bundle card.
-     */
-    private function resolveBundleDescription(string $slug): string
-    {
-        return match ($slug) {
-            'starter' => 'Fitur operasional inti untuk transaksi harian dan pengelolaan tim.',
-            'pro' => 'Ideal untuk bisnis berkembang dengan akuntansi otomatis dan kontrol stok.',
-            'elite' => 'Paket lengkap dengan Akuntansi, Inventori Gudang, dan Kasir POS.',
-            default => 'Paket langganan terpadu untuk mendukung operasional usaha Anda.',
-        };
-    }
+        $last = $catalogBundles[array_key_last($catalogBundles)];
 
-    /**
-     * Resolve a concise Indonesian benefit description for an add-on module card.
-     */
-    private function resolveModuleDescription(string $slug): string
-    {
-        return match ($slug) {
-            'accounting' => 'Jurnal otomatis double-entry, Kas & Bank, Laba Rugi, Neraca, dan Arus Kas.',
-            'inventory' => 'Kontrol stok multi-gudang real-time, kartu stok, dan penyesuaian stok.',
-            'pos' => 'Layar Kasir POS cepat, manajemen shift, cetak struk, dan QRIS/Midtrans.',
-            default => 'Modul tambahan untuk memperluas kemampuan operasional usaha Anda.',
-        };
+        return isset($last['id']) ? (int) $last['id'] : null;
     }
 
     /**

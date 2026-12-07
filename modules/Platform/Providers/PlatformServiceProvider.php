@@ -20,15 +20,22 @@ use Modules\Platform\Services\CompanyStaffService;
 use Modules\Platform\Services\FonnteWhatsAppService;
 use Modules\Platform\Services\LandingPageDataService;
 use Modules\Platform\Services\PaymentGatewayResolver;
+use Modules\Platform\Services\PlatformAuditLogService;
+use Modules\Platform\Services\PlatformPaymentConfigService;
 use Modules\Platform\Services\PlatformPaymentSettingService;
+use Modules\Platform\Services\SaasCatalogPricingService;
 use Modules\Platform\Services\SaasLandingCatalogService;
 use Modules\Platform\Services\SaasMidtransWebhookService;
+use Modules\Platform\Services\SaasPromoCodeService;
+use Modules\Platform\Services\SaasRevenueAnalyticsService;
 use Modules\Platform\Services\SaasSubscriptionCheckoutService;
+use Modules\Platform\Services\SaasSubscriptionExportService;
 use Modules\Platform\Services\TenantModuleCatalogService;
 use Modules\Platform\View\Components\Landing\Footer;
 use Modules\Platform\View\Components\Landing\Layout;
 use Modules\Platform\View\Components\Landing\MediaSlot;
 use Modules\Platform\View\Components\Landing\Navbar;
+use Modules\Platform\View\Components\Landing\PromoAnnouncementBar;
 use Modules\Transaction\Events\OrderPaid;
 
 /**
@@ -50,7 +57,13 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
     public function register(): void
     {
         $this->app->singleton(PlatformPaymentSettingService::class);
+        $this->app->singleton(PlatformPaymentConfigService::class);
         $this->app->singleton(PaymentGatewayResolver::class);
+        $this->app->singleton(SaasCatalogPricingService::class);
+        $this->app->singleton(SaasPromoCodeService::class);
+        $this->app->singleton(PlatformAuditLogService::class);
+        $this->app->singleton(SaasRevenueAnalyticsService::class);
+        $this->app->singleton(SaasSubscriptionExportService::class);
         $this->app->singleton(TenantModuleCatalogService::class);
         $this->app->singleton(CompanyModuleManagementService::class);
         $this->app->singleton(CompanyProvisioningService::class);
@@ -76,6 +89,7 @@ class PlatformServiceProvider extends BaseModuleServiceProvider
         Blade::component('landing.navbar', Navbar::class);
         Blade::component('landing.footer', Footer::class);
         Blade::component('landing.media-slot', MediaSlot::class);
+        Blade::component('landing.promo-announcement-bar', PromoAnnouncementBar::class);
 
         $this->commands([
             SendDueInvoiceRemindersCommand::class,

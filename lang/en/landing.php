@@ -25,6 +25,16 @@ return [
         'mega_ops_title' => 'Purchasing & Inventory',
         'mega_finance_title' => 'Accounting & Team Control',
     ],
+    'announcement' => [
+        'badge' => 'PROMO',
+        'use_code' => 'Use code:',
+        'copy' => 'Copy',
+        'copied' => 'Copied!',
+        'view_pricing' => 'View Pricing',
+        'dismiss_aria' => 'Dismiss promo announcement',
+        'prev_aria' => 'Previous promo',
+        'next_aria' => 'Next promo',
+    ],
     'cta' => [
         'start_free_trial' => 'Start 14-Day Free Trial',
         'explore_features' => 'Explore All Features',

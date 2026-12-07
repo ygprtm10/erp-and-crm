@@ -14,6 +14,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Modules\Platform\Enums\CompanyPermission;
@@ -28,6 +29,7 @@ use Modules\Platform\Models\SaasSubscription;
 use Modules\Platform\Services\PaymentGatewayResolver;
 use Modules\Platform\Services\PlatformPaymentConfigService;
 use Modules\Platform\Services\PlatformPaymentSettingService;
+use Modules\Platform\Services\SaasPromoCodeService;
 use Modules\Platform\Services\SaasSubscriptionCheckoutService;
 use Modules\Platform\Services\TenantModuleCatalogService;
 use RuntimeException;
@@ -114,6 +116,26 @@ class ActiveModulesPage extends Page
      * Inline validation or gateway error banner shown inside Mode B.
      */
     public ?string $checkoutErrorMessage = null;
+
+    /**
+     * Raw promo code input typed by the tenant owner in Mode B Step 1.
+     */
+    public string $promoCodeInput = '';
+
+    /**
+     * Validated uppercase promo code currently applied to Mode B Step 1 checkout preview.
+     */
+    public ?string $appliedPromoCode = null;
+
+    /**
+     * Inline error message shown beneath the promo code input when validation fails.
+     */
+    public ?string $promoFeedbackError = null;
+
+    /**
+     * Inline success confirmation message shown beneath the promo code input when applied.
+     */
+    public ?string $promoFeedbackSuccess = null;
 
     /**
      * Holds pre-formatted summary and payment instructions for the active checkout invoice (client_key only, never server_key).
@@ -208,6 +230,7 @@ class ActiveModulesPage extends Page
                 itemType: $this->checkoutItemType,
                 itemId: $this->checkoutItemId,
                 billingCycle: $this->checkoutBillingCycle,
+                promoCode: $this->appliedPromoCode,
             );
         } catch (DomainException|InvalidArgumentException) {
             return null;
@@ -433,6 +456,7 @@ class ActiveModulesPage extends Page
         }
 
         $this->checkoutErrorMessage = null;
+        $this->resetPromoCodeState();
         $this->latestCheckout = null;
         $this->checkoutItemType = 'bundle';
         $this->checkoutItemId = (int) $bundle->getKey();
@@ -461,6 +485,7 @@ class ActiveModulesPage extends Page
         }
 
         $this->checkoutErrorMessage = null;
+        $this->resetPromoCodeState();
         $this->latestCheckout = null;
         $this->checkoutItemType = 'module';
         $this->checkoutItemId = (int) $module->getKey();
@@ -484,6 +509,72 @@ class ActiveModulesPage extends Page
         $this->checkoutBillingCycle = $cycle;
         $this->checkoutErrorMessage = null;
 
+        /** Re-validate any currently applied promo code against the newly selected billing cycle. */
+        if ($this->appliedPromoCode !== null) {
+            $this->revalidateAppliedPromoCode();
+        }
+
+        unset($this->checkoutPreview, $this->canSubmitCheckout);
+    }
+
+    /**
+     * Validate and apply a subscription promo code to Mode B Step 1 checkout summary in real time.
+     */
+    public function applyPromoCode(): void
+    {
+        if ($this->checkoutStep !== 'configure') {
+            return;
+        }
+
+        $tenant = Filament::getTenant();
+        if (! $tenant instanceof Company || $this->checkoutItemType === null || $this->checkoutItemId === null) {
+            return;
+        }
+
+        $basePreview = app(SaasSubscriptionCheckoutService::class)->previewCheckout(
+            company: $tenant,
+            itemType: $this->checkoutItemType,
+            itemId: $this->checkoutItemId,
+            billingCycle: $this->checkoutBillingCycle,
+            promoCode: null,
+        );
+
+        $evaluation = app(SaasPromoCodeService::class)->validateAndCalculate(
+            company: $tenant,
+            rawCode: $this->promoCodeInput,
+            itemType: $this->checkoutItemType,
+            itemId: $this->checkoutItemId,
+            billingCycle: $this->checkoutBillingCycle,
+            effectiveBaseAmount: (string) $basePreview['effective_base_raw'],
+        );
+
+        if (! $evaluation['valid']) {
+            $this->appliedPromoCode = null;
+            $this->promoFeedbackSuccess = null;
+            $this->promoFeedbackError = $evaluation['error'];
+            unset($this->checkoutPreview, $this->canSubmitCheckout);
+
+            return;
+        }
+
+        $this->promoCodeInput = $evaluation['code'];
+        $this->appliedPromoCode = $evaluation['code'];
+        $this->promoFeedbackError = null;
+        $this->promoFeedbackSuccess = "Kode {$evaluation['code']} diterapkan! Hemat {$evaluation['discount_formatted']}.";
+
+        unset($this->checkoutPreview, $this->canSubmitCheckout);
+    }
+
+    /**
+     * Remove the currently applied promo code from Mode B Step 1 checkout preview.
+     */
+    public function removePromoCode(): void
+    {
+        if ($this->checkoutStep !== 'configure') {
+            return;
+        }
+
+        $this->resetPromoCodeState();
         unset($this->checkoutPreview, $this->canSubmitCheckout);
     }
 
@@ -560,6 +651,8 @@ class ActiveModulesPage extends Page
                 itemId: $this->checkoutItemId,
                 billingCycle: $this->checkoutBillingCycle,
                 paymentChannel: $this->selectedPaymentChannel,
+                promoCode: $this->appliedPromoCode,
+                userId: Auth::id() !== null ? (int) Auth::id() : null,
             );
 
             $this->storeLatestCheckoutSummary($subscription, $itemName);
@@ -638,6 +731,7 @@ class ActiveModulesPage extends Page
         $this->viewMode = 'catalog';
         $this->checkoutStep = 'configure';
         $this->checkoutErrorMessage = null;
+        $this->resetPromoCodeState();
         $this->latestCheckout = null;
         $this->resetBillingCaches();
     }
@@ -1277,6 +1371,56 @@ class ActiveModulesPage extends Page
             $this->availableBundles,
             $this->subscriptionHistory,
         );
+    }
+
+    /**
+     * Reset promo code input and feedback messages cleanly.
+     */
+    private function resetPromoCodeState(): void
+    {
+        $this->promoCodeInput = '';
+        $this->appliedPromoCode = null;
+        $this->promoFeedbackError = null;
+        $this->promoFeedbackSuccess = null;
+    }
+
+    /**
+     * Re-validate the applied promo code whenever the user switches billing cycle in Mode B Step 1.
+     */
+    private function revalidateAppliedPromoCode(): void
+    {
+        $tenant = Filament::getTenant();
+        if (! $tenant instanceof Company || $this->checkoutItemType === null || $this->checkoutItemId === null || $this->appliedPromoCode === null) {
+            return;
+        }
+
+        $basePreview = app(SaasSubscriptionCheckoutService::class)->previewCheckout(
+            company: $tenant,
+            itemType: $this->checkoutItemType,
+            itemId: $this->checkoutItemId,
+            billingCycle: $this->checkoutBillingCycle,
+            promoCode: null,
+        );
+
+        $evaluation = app(SaasPromoCodeService::class)->validateAndCalculate(
+            company: $tenant,
+            rawCode: $this->appliedPromoCode,
+            itemType: $this->checkoutItemType,
+            itemId: $this->checkoutItemId,
+            billingCycle: $this->checkoutBillingCycle,
+            effectiveBaseAmount: (string) $basePreview['effective_base_raw'],
+        );
+
+        if (! $evaluation['valid']) {
+            $this->appliedPromoCode = null;
+            $this->promoFeedbackSuccess = null;
+            $this->promoFeedbackError = $evaluation['error'];
+
+            return;
+        }
+
+        $this->promoFeedbackError = null;
+        $this->promoFeedbackSuccess = "Kode {$evaluation['code']} diterapkan! Hemat {$evaluation['discount_formatted']}.";
     }
 
     /**

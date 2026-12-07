@@ -25,6 +25,16 @@ return [
         'mega_ops_title' => 'Pembelian & Inventori',
         'mega_finance_title' => 'Akuntansi & Kontrol Tim',
     ],
+    'announcement' => [
+        'badge' => 'PROMO',
+        'use_code' => 'Gunakan kode:',
+        'copy' => 'Salin',
+        'copied' => 'Tersalin!',
+        'view_pricing' => 'Lihat Harga',
+        'dismiss_aria' => 'Tutup pengumuman promo',
+        'prev_aria' => 'Promo sebelumnya',
+        'next_aria' => 'Promo berikutnya',
+    ],
     'cta' => [
         'start_free_trial' => 'Coba Gratis 14 Hari',
         'explore_features' => 'Jelajahi Semua Fitur',
